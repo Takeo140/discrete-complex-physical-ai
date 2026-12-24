@@ -22,7 +22,7 @@ integrators, manufacturing, and control sites.
 The specification is [SPEC.md](SPEC.md) (DCP-SPEC-0.1, Draft, reference
 implementation edition). Paper: https://doi.org/10.5281/zenodo.25588531 —
 Release: [v0.1.0](https://github.com/Takeo140/discrete-complex-physical-ai/releases/tag/v0.1.0).
-Large-scale arrangement profile: [LARGE-PROFILE.md](LARGE-PROFILE.md).
+Japanese README: [README.ja.md](README.ja.md).
 
 ## Core of the standard
 
@@ -166,6 +166,13 @@ not been measured.
 - `test_vectors.json`: test vectors for implementation matching (with
   state SHA256)
 - `metrics.json`: measured values, activity, training history
+- `server/`: GPU/server-class batched execution of many standard
+  units (NumPy CPU measured, PyTorch/CUDA optional and unmeasured),
+  minimal HTTP server, throughput benchmark — see
+  [server/README.md](server/README.md)
+- `chip/`: synthesizable Verilog RTL for one standard unit with
+  reference test vectors (design only; no FPGA/ASIC validation) —
+  see [chip/README.md](chip/README.md)
 - `.github/workflows/ci.yml`: CI (tests and demo)
 
 ## Design policy
