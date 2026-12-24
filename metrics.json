@@ -1,0 +1,84 @@
+{
+  "spec": "DCP-SPEC-0.1",
+  "status": "prototype",
+  "benchmark": {
+    "systems": "five synthetic systems (damped oscillator, Duffing, Van der Pol, Lorenz-63 xy, pendulum)",
+    "window": 16,
+    "train_seed": 42,
+    "test_seed": 999,
+    "test_windows": 11500,
+    "metric": "normalized RMSE",
+    "external_encoder_decoder": "580 float32 parameters (2320 bytes), outside the core, counted separately"
+  },
+  "persistence_rmse": 0.015344612300395966,
+  "integer_rmse": {
+    "ticks1": 0.11412465999102962,
+    "ticks2": 0.114735,
+    "ticks4": 0.114494,
+    "ticks8": 0.11456283350792304
+  },
+  "activity_per_tick": {
+    "effective_connections": 265.2144049520546,
+    "active_elements": 36.95178731282552,
+    "mean_amplitude_level": 0.1915560230023443,
+    "changed_elements": 8.749022489213674,
+    "zero_amplitude_fraction": 0.8556570808092753,
+    "diff_frame_bytes_mean": 29.498044978427348,
+    "table_lookups_per_tick": 265.2144049520546,
+    "integer_adds_per_tick_approx": 786.4288099041092
+  },
+  "activity_per_tick_ticks8": {
+    "effective_connections": 282.2476495753574,
+    "active_elements": 37.40371709489553,
+    "mean_amplitude_level": 0.1927166642610636,
+    "changed_elements": 4.626505803253691,
+    "zero_amplitude_fraction": 0.8538917300980643,
+    "diff_frame_bytes_mean": 21.253011606507382,
+    "table_lookups_per_tick": 282.2476495753574,
+    "integer_adds_per_tick_approx": 820.4952991507148
+  },
+  "nominal_connections_per_tick": 8192,
+  "communication_bytes": {
+    "full_state_payload": 192,
+    "full_state_frame": 205,
+    "phase_only": 128,
+    "diff_frame_mean_optional_extension": 29.498044978427348
+  },
+  "latency_proxy": {
+    "sequential_python_ms_per_tick": 1.4002909760019975,
+    "vectorized_batched_ms_per_cell_tick": 0.28672437978514154,
+    "note": "implementation-dependent proxy; not chip or GPU latency; joules not measured"
+  },
+  "boundedness": {
+    "ticks": 100000,
+    "max_amplitude_level": 3,
+    "nan_or_overflow": false,
+    "mean_effective_connections_sampled": 294.9191919191919
+  },
+  "training": {
+    "method": "structured order parameters, soft-to-hard quantization annealing, straight-through estimator",
+    "gain_shift": 3,
+    "steps_scale": 0.3,
+    "seed": 42,
+    "surrogate_val16": {
+      "qsoft": 0.093566,
+      "qsoft2": 0.0913,
+      "hard": 0.10424,
+      "hard2": 0.128448
+    },
+    "diagnostics": {
+      "linear_extrapolation_rmse": 0.002093,
+      "continuous_surrogate_best_val_rmse": 0.007337,
+      "note": "quantization granularity and 32-channel I/O are the bottleneck; persistence not reached"
+    }
+  },
+  "limits": [
+    "prototype",
+    "synthetic systems only",
+    "no real sensor/robot/FPGA/chip/GPU validation",
+    "joules not measured; activity is a proxy",
+    "boundedness is not a stability proof",
+    "multi-tick and diff frames are optional extensions",
+    "closed-loop control not evaluated"
+  ]
+}
