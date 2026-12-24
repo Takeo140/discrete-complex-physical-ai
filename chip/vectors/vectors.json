@@ -1,0 +1,9 @@
+{
+  "parameter_file": "params/example.dcp",
+  "gain_shift": 3,
+  "ticks": 4,
+  "initial_state": "make_example_params.initial_state()",
+  "inputs": "make_example_params.demo_inputs(tick)",
+  "final_state_sha256": "6dc5d6cb8b6b6795006087d337be59645060ab60ef5037e86fe5e92806ece9ac",
+  "note": "generated from model.py reference implementation"
+}
