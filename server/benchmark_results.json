@@ -1,0 +1,63 @@
+{
+  "environment": {
+    "platform": "Linux-7.0.0-58-generic-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "python": "3.12.3",
+    "numpy": "1.26.4",
+    "torch": {
+      "installed": false,
+      "cuda_available": false
+    },
+    "note": "CPU/NumPy numbers unless backend/device say otherwise; no GPU measurement unless device is cuda; joules not measured"
+  },
+  "results": {
+    "example": [
+      {
+        "units": 64,
+        "backend": "numpy",
+        "device": "cpu",
+        "active_connections_per_unit": 627,
+        "ticks": 470,
+        "seconds": 2.004,
+        "ticks_per_second": 234.53,
+        "unit_ticks_per_second": 15010.0,
+        "ms_per_array_tick": 4.2638
+      },
+      {
+        "units": 1024,
+        "backend": "numpy",
+        "device": "cpu",
+        "active_connections_per_unit": 627,
+        "ticks": 30,
+        "seconds": 2.2554,
+        "ticks_per_second": 13.3,
+        "unit_ticks_per_second": 13620.6,
+        "ms_per_array_tick": 75.1804
+      }
+    ],
+    "dense_synthetic": [
+      {
+        "units": 64,
+        "backend": "numpy",
+        "device": "cpu",
+        "active_connections_per_unit": 8192,
+        "ticks": 100,
+        "seconds": 2.0562,
+        "ticks_per_second": 48.63,
+        "unit_ticks_per_second": 3112.6,
+        "ms_per_array_tick": 20.5619
+      },
+      {
+        "units": 1024,
+        "backend": "numpy",
+        "device": "cpu",
+        "active_connections_per_unit": 8192,
+        "ticks": 10,
+        "seconds": 4.2114,
+        "ticks_per_second": 2.37,
+        "unit_ticks_per_second": 2431.5,
+        "ms_per_array_tick": 421.1354
+      }
+    ]
+  }
+}
