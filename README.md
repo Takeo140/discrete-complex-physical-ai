@@ -22,7 +22,7 @@ integrators, manufacturing, and control sites.
 The specification is [SPEC.md](SPEC.md) (DCP-SPEC-0.1, Draft, reference
 implementation edition). Paper: https://doi.org/10.5281/zenodo.25588531 —
 Release: [v0.1.0](https://github.com/Takeo140/discrete-complex-physical-ai/releases/tag/v0.1.0).
-Japanese README: [README.ja.md](README.ja.md).
+Large-scale arrangement profile: [LARGE-PROFILE.md](LARGE-PROFILE.md).
 
 ## Core of the standard
 
