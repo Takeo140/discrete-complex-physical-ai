@@ -84,29 +84,28 @@ def demo_inputs(tick: int) -> List[int]:
 
 
 def build_test_vectors() -> dict:
-    """Same format as generate_test_vectors.py, for the local example."""
     parameters = build_example_parameters()
     model = DiscreteComplexPhysicalAI(parameters)
     initial = initial_state()
     model.reset(initial)
-    inputs_list, states, outputs_list, hashes = [], [], [], []
+    ticks = []
     for tick in range(8):
         inputs = demo_inputs(tick)
         outputs = model.step(inputs)
-        inputs_list.append(inputs)
-        states.append(model.state_codes)
-        outputs_list.append([symbol.code for symbol in outputs])
-        hashes.append(hashlib.sha256(bytes(model.state_codes)).hexdigest())
+        state_codes = model.state_codes
+        ticks.append(
+            {
+                "tick": tick,
+                "inputs": inputs,
+                "outputs": [symbol.code for symbol in outputs],
+                "state_sha256": hashlib.sha256(bytes(state_codes)).hexdigest(),
+            }
+        )
     return {
         "format": "discrete-complex-physical-ai-test-vectors",
         "version": 1,
-        "spec": "DCP-SPEC-0.1",
-        "parameter_file": "params/local_example.dcp",
         "initial_state": initial,
-        "inputs": inputs_list,
-        "states_after_tick": states,
-        "outputs_after_tick": outputs_list,
-        "state_sha256_after_tick": hashes,
+        "ticks": ticks,
     }
 
 
@@ -115,17 +114,15 @@ def main() -> None:
     params_dir = root / "params"
     params_dir.mkdir(exist_ok=True)
     parameters = build_example_parameters()
-    # Bundled params/example.dcp is the trained prototype parameter set;
-    # this script writes the hand-built local-coupling example separately.
-    parameters.save(params_dir / "local_example.dcp")
-    parameters.save_json(params_dir / "local_example.json")
-    (root / "local_test_vectors.json").write_text(
+    parameters.save(params_dir / "example.dcp")
+    parameters.save_json(params_dir / "example.json")
+    (root / "test_vectors.json").write_text(
         json.dumps(build_test_vectors(), indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"wrote {params_dir / 'local_example.dcp'}")
-    print(f"wrote {params_dir / 'local_example.json'}")
-    print(f"wrote {root / 'local_test_vectors.json'}")
+    print(f"wrote {params_dir / 'example.dcp'}")
+    print(f"wrote {params_dir / 'example.json'}")
+    print(f"wrote {root / 'test_vectors.json'}")
 
 
 if __name__ == "__main__":

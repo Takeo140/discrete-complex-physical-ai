@@ -62,7 +62,10 @@ later.
 
 ```bash
 python demo.py
-python -m unittest -v
+python verify.py params/example.dcp --vectors test_vectors.json
+python verify.py params/trained.dcp --vectors test_vectors_trained.json
+python -m unittest test_model -v
+python -m unittest discover -s server -v
 ```
 
 Benchmark evaluation (requires numpy):
@@ -71,12 +74,10 @@ Benchmark evaluation (requires numpy):
 python evaluate.py
 ```
 
-Regenerating the bundled example parameters (requires torch and numpy;
-external parameter determination):
+External training of the bundled trained parameters (requires numpy):
 
 ```bash
 python train.py
-python generate_test_vectors.py
 ```
 
 ## Example
@@ -84,11 +85,9 @@ python generate_test_vectors.py
 ```python
 from model import DiscreteComplexPhysicalAI, Symbol
 
-model = DiscreteComplexPhysicalAI.load("params/example.dcp")
+model = DiscreteComplexPhysicalAI.load("params/trained.dcp", use_int_quantizer=True)
 inputs = [Symbol(phase=channel % 16, amplitude=2) for channel in range(32)]
 outputs = model.step(inputs)                 # default: 1 tick
-print(model.last_activity)                   # activity (power proxy)
-outputs = model.step_multi(inputs, ticks=4)  # optional extension: multiple ticks
 print(outputs[:8])
 print(model.state_codes[:16])
 ```
@@ -144,23 +143,28 @@ not been measured.
 
 ## Files
 
-- `model.py`: bit-exact reference implementation, parameter format,
-  communication frames, activity counting
-- `quantize.py`: converts an externally trained continuous complex model
-  into the standard format
+- `model.py`: bit-exact reference implementation, pure-integer quantizer,
+  parameter format, communication frames
+- `quantize.py`: converts continuous complex matrices into sparse
+  32-connection standard parameters
+- `codec.py`: scalar / I-Q sensor encoding and decoding, differential
+  state frames
+- `cluster.py`: multi-unit execution over CRC16-protected state frames
+- `verify.py`: CRC, test-vector, boundedness, perturbation, and
+  integer-consistency verification
 - `make_example_params.py`: hand-made local-coupling example and test
   vector generation
-- `generate_test_vectors.py`: conformance test vectors for the bundled
-  parameters
-- `demo.py`: 32-tick demo (bundled parameters, activity display)
+- `demo.py`: example model, trained model, and two-unit cluster demo
 - `evaluate.py`: synthetic physical-system benchmark, activity, and
   parallel-update proxy measurement (numpy)
-- `train.py`: external parameter determination for the bundled example
-  parameters (torch, quantization-aware training)
-- `test_model.py`: unit tests
+- `train.py`: external training pipeline (complex ridge regression,
+  quantization, output alignment, discrete local search; numpy)
+- `test_model.py`: unit tests (12 tests)
 - `SPEC.md`: specification DCP-SPEC-0.1 (Draft, reference implementation
   edition)
 - `params/example.dcp` / `example.json`: bundled example parameters
+- `params/trained.dcp` / `trained.json`: externally trained parameters
+- `test_vectors_trained.json`: test vectors for the trained parameters
 - `external_encoder_decoder.npz`: external encoder/decoder for the
   benchmark
 - `test_vectors.json`: test vectors for implementation matching (with

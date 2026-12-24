@@ -1,253 +1,381 @@
-"""Parameter determination for the bundled example (external to the core).
+"""External training & quantization pipeline for Discrete Complex Physical AI.
 
-Structured order parameters within DCP-SPEC-0.1, unchanged five numbers:
-- elements 0..31: interface. Next state = Q(input symbol contribution
-  + recurrent correction from the previous interface/register symbols).
-- elements 32..63 / 64..95 / 96..127: exact copy registers of the
-  interface (3 duplicate connections, weight amplitude 1, phase 0).
-- elements 128..255: unused (weight amplitude 0, clock-gated).
-- input map channel k -> element k, weight amplitude 7; output map
-  element k -> channel k. gain_shift is an order parameter (default 3).
-
-Training is quantization-aware: soft quantization of symbols and weights
-is annealed to the exact hard quantization (straight-through), then the
-exported integer parameters are evaluated with evaluate.py's exact
-integer mirror. Learning is only one external parameter-determination
-method; the core itself is deterministic computation.
-
-Requires torch and numpy. Data: synthetic benchmark windows from
-evaluate.windows (train seed 42, validation split, test seed 999).
+Trains a continuous complex-valued recurrent model on a physical wave / coupled
+oscillator prediction task using NumPy, prunes each state row to fan_in=32,
+quantizes weights to the 1-byte DCP1 format, calibrates gain_shift, aligns
+output readouts, and optionally runs discrete post-quantization refinement.
 """
+
+from __future__ import annotations
+
 import argparse
+import hashlib
 import json
 import math
-import sys
-import time
 from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-from evaluate import evaluate, windows
-from model import Parameters, encode_weight
-
-torch.set_num_threads(4)
-PHASES = torch.exp(1j * torch.arange(16) * 2 * math.pi / 16)
-LEVELS = torch.tensor([0., 0.25, 0.5, 0.75])
-
-
-def qsoft(z, levels, sigma, kappa):
-    amp = z.abs()
-    w = torch.softmax(-(amp.unsqueeze(-1) - levels) ** 2 / (2 * sigma * sigma), dim=-1)
-    qamp = (w * levels).sum(-1)
-    zn = z / torch.clamp(amp, min=1e-6)
-    cos = (zn.unsqueeze(-1) * PHASES.conj()).real
-    wp = torch.softmax(kappa * cos, dim=-1)
-    unit = (wp.to(torch.complex64) * PHASES).sum(-1)
-    unit = unit / torch.clamp(unit.abs(), min=1e-6)
-    return qamp.to(torch.complex64) * unit
+from model import (
+    FAN_IN,
+    INPUT_CHANNELS,
+    OUTPUT_CHANNELS,
+    PHASES,
+    STATE_SIZE,
+    DiscreteComplexPhysicalAI,
+    Parameters,
+    Symbol,
+    decode_weight,
+    encode_weight,
+)
+from quantize import auto_gain_shift, build_parameters_from_matrices, quantize_complex_symbol
 
 
-def qhard(z, step=0.25, mx=0.75):
-    amp = z.abs()
-    qamp = torch.clamp(torch.round(amp / step) * step, 0, mx)
-    ps = 2 * math.pi / 16
-    qphase = torch.round(torch.angle(z) / ps) * ps
-    q = torch.polar(qamp, qphase)
-    q = torch.where(qamp == 0, torch.zeros_like(q), q)
-    return z + (q - z).detach()
+def _symbol_to_complex(sym: Symbol) -> complex:
+    if sym.amplitude == 0:
+        return 0j
+    angle = 2.0 * math.pi * sym.phase / PHASES
+    return (sym.amplitude / 3.0) * complex(math.cos(angle), math.sin(angle))
 
 
-class Surrogate(nn.Module):
-    """Interface-correction surrogate, exact in structure to the export."""
+def generate_coupled_wave_dataset(
+    num_ticks: int = 160,
+    seed: int = 42,
+) -> Tuple[List[List[Symbol]], List[List[Symbol]]]:
+    """Generate a deterministic 32-channel coupled physical wave next-step dataset.
 
-    def __init__(self, gain_shift=4):
-        super().__init__()
-        self.gain_shift = gain_shift
-        self.scale = float(1 << gain_shift)
-        self.enc = nn.Linear(4, 64)
-        self.dec = nn.Linear(64, 4)
-        with torch.no_grad():
-            self.enc.weight.zero_(); self.enc.bias.zero_()
-            self.dec.weight.zero_(); self.dec.bias.zero_()
-            for i in range(32):
-                j, k = i // 8, i % 8
-                self.enc.weight[2 * i, j] = 0.50
-                self.enc.bias[2 * i] = (k - 3.5) * 0.06
-                self.enc.bias[2 * i + 1] = ((k % 4) - 1.5) * 0.12
-                # interface approx (7/scale)*enc, enc approx 0.30*x_j
-                self.dec.weight[j, 2 * i] = 1.0 / (8 * 0.50 * 7.0 / self.scale)
-        self.W_re = nn.Parameter(torch.randn(32, 4, 32) * 0.02)
-        self.W_im = nn.Parameter(torch.randn(32, 4, 32) * 0.02)
-        mask = torch.zeros(32, 4, 32)
-        for o in range(32):
-            mask[o, :, (o // 8) * 8:(o // 8 + 1) * 8] = 1
-        self.register_buffer("mask", mask)
-        self.sigma, self.kappa, self.alpha, self.wquant = 0.08, 3.0, 0.0, 0.0
+    Inputs u(t) are 32 complex oscillator channels. Targets y(t) are the next-step
+    coupled physical states u(t+1), where each channel rotates by its natural
+    frequency and couples weakly to its immediate neighbor.
+    """
+    rng = np.random.default_rng(seed)
+    # Integer phase steps per tick so the underlying physics is clean and learnable
+    # Channels 0..31 rotate at 1, 2, or 3 phase bins per tick depending on group
+    omega = np.array([1 + (ch % 3) for ch in range(INPUT_CHANNELS)], dtype=np.float64)
+    phase0 = rng.uniform(0, 2.0 * math.pi, size=INPUT_CHANNELS)
+    amps_base = np.array([1.0 + 0.5 * (ch % 3 == 0) + 0.3 * (ch % 2) for ch in range(INPUT_CHANNELS)])
 
-    def quant(self, z):
-        return (1 - self.alpha) * qsoft(z, LEVELS, self.sigma, self.kappa) \
-            + self.alpha * qhard(z)
+    # Continuous complex state evolution
+    z_seq = np.zeros((num_ticks + 1, INPUT_CHANNELS), dtype=np.complex128)
+    z = (amps_base / amps_base.max()) * np.exp(1j * phase0)
+    for t in range(num_ticks + 1):
+        z_seq[t] = z
+        rot = np.exp(1j * (2.0 * math.pi * omega / PHASES))
+        z_next = 0.85 * (rot * z) + 0.15 * np.roll(z, 1) * np.exp(1j * (2.0 * math.pi / PHASES))
+        # Soft amplitude stabilization around realistic sensor range [0.35, 1.0]
+        mag = np.abs(z_next)
+        target_mag = 0.65 + 0.25 * np.sin(2.0 * math.pi * t / 32.0 + np.arange(INPUT_CHANNELS) * 0.2)
+        z = np.where(mag > 1e-6, z_next / mag * target_mag, z_next)
 
-    def encode(self, x):
-        h = self.enc(x).reshape(-1, 32, 2)
-        return self.quant(torch.complex(h[..., 0], h[..., 1]))
-
-    def weights(self):
-        W = torch.complex(self.W_re, self.W_im) * self.mask
-        levels = torch.arange(8, dtype=torch.float32) / self.scale
-        if self.wquant > 0:
-            W = (1 - self.wquant) * qsoft(W, levels, self.sigma * 0.5, self.kappa) \
-                + self.wquant * qhard(W, 1.0 / self.scale, 7.0 / self.scale)
-        return W
-
-    def forward(self, x_seq):
-        B, T, _ = x_seq.shape
-        iface = torch.zeros(B, 32, dtype=torch.complex64)
-        regs = [torch.zeros(B, 32, dtype=torch.complex64) for _ in range(3)]
-        W = self.weights()
-        preds = []
-        for t in range(T):
-            hist = torch.stack([iface] + regs, dim=1)
-            acc = (7.0 / self.scale) * self.encode(x_seq[:, t]) \
-                + torch.einsum("bhc,ohc->bo", hist, W)
-            new_iface = self.quant(acc)
-            regs = [iface, regs[0], regs[1]]
-            iface = new_iface
-            preds.append(self.dec(torch.cat([iface.real, iface.imag], dim=1)))
-        return torch.stack(preds, dim=1)
+    inputs: List[List[Symbol]] = []
+    targets: List[List[Symbol]] = []
+    for t in range(num_ticks):
+        inputs.append([quantize_complex_symbol(complex(v), 1.0) for v in z_seq[t]])
+        targets.append([quantize_complex_symbol(complex(v), 1.0) for v in z_seq[t + 1]])
+    return inputs, targets
 
 
-def export_parameters(model):
-    """Export exact integer order parameters (SPEC Version 1 format)."""
-    with torch.no_grad():
-        W = (torch.complex(model.W_re, model.W_im) * model.mask).numpy()
-    sources = [[i] * 32 for i in range(256)]
-    weights = [[0] * 32 for _ in range(256)]
-    # Copy registers: 3 duplicate connections, weight amplitude 1, phase 0
-    # copy a symbol exactly under SPEC arithmetic (amp a -> magnitude a).
-    for block in range(3):
-        for i in range(32):
-            row = 32 * (block + 1) + i
-            src = 32 * block + i
-            sources[row] = [src] * 3 + [row] * 29
-            weights[row] = [encode_weight(0, 1, 0)] * 3 + [0] * 29
-    # Interface correction rows.
-    for o in range(32):
-        j = o // 8
-        srcs, wgts = [], []
-        for h in range(4):
-            for c in range(j * 8, (j + 1) * 8):
-                srcs.append(32 * h + c)
-                value = W[o, h, c]
-                amp_level = int(np.clip(np.round(abs(value) * model.scale), 0, 7))
-                phase = int(np.mod(np.round(np.angle(value) / (2 * np.pi / 16)), 16))
-                wgts.append(encode_weight(phase, amp_level, 0) if amp_level else 0)
-        sources[o] = srcs
-        weights[o] = wgts
-    input_map = [(k, encode_weight(0, 7, 0)) for k in range(32)]
-    output_map = [(k, encode_weight(0, 7, 0)) for k in range(32)]
-    return Parameters(sources=sources, weights=weights, input_map=input_map,
-                      output_map=output_map, gain_shift=model.gain_shift)
+def evaluate_model(
+    model: DiscreteComplexPhysicalAI,
+    inputs: Sequence[Sequence[Symbol]],
+    targets: Sequence[Sequence[Symbol]],
+    warmup: int = 8,
+) -> Dict[str, float]:
+    """Evaluate exact symbol, exact phase, +/-1 phase, angular error, and amplitude MAE."""
+    model.reset()
+    exact_sym = 0
+    exact_phase = 0
+    near_phase = 0
+    ang_err_sum = 0.0
+    amp_err_sum = 0.0
+    total = 0
 
+    for t, (inp, tgt) in enumerate(zip(inputs, targets)):
+        out = model.step(inp)
+        if t < warmup:
+            continue
+        for o, g in zip(out, tgt):
+            total += 1
+            if o.code == g.code:
+                exact_sym += 1
+            diff = abs(o.phase - g.phase)
+            circ = min(diff, PHASES - diff)
+            if circ == 0:
+                exact_phase += 1
+            if circ <= 1:
+                near_phase += 1
+            ang_err_sum += circ * (360.0 / PHASES)
+            amp_err_sum += abs(o.amplitude - g.amplitude)
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--gain-shift", type=int, default=3)
-    ap.add_argument("--steps-scale", type=float, default=1.0)
-    ap.add_argument("--seed", type=int, default=0)
-    args = ap.parse_args()
-
-    Xtr, Ytr = windows(42, 1200)
-    Xte, Yte = windows(999, 250)
-    mu, sd = Xtr.reshape(-1, 4).mean(0), Xtr.reshape(-1, 4).std(0) + 1e-6
-    Xn, Yn = (Xtr - mu) / sd, (Ytr - mu) / sd
-    Xtn, Ytn = (Xte - mu) / sd, (Yte - mu) / sd
-    rng = np.random.default_rng(0)
-    perm = rng.permutation(len(Xn))
-    val_idx, fit_idx = perm[:5200], perm[5200:]
-
-    torch.manual_seed(args.seed)
-    model = Surrogate(gain_shift=args.gain_shift)
-    Xt = torch.tensor(Xn[fit_idx]); Yt = torch.tensor(Yn[fit_idx])
-
-    def eval_rmse(X, Y, ticks=16):
-        model.eval(); preds = []
-        with torch.no_grad():
-            for i in range(0, len(X), 512):
-                preds.append(model(torch.tensor(X[i:i + 512, -ticks:]))[:, -1].numpy())
-        model.train()
-        return float(np.sqrt(np.mean((np.concatenate(preds) - Y) ** 2)))
-
-    history = {"init_val16": eval_rmse(Xn[val_idx], Yn[val_idx])}
-    print("init val16", history["init_val16"], flush=True)
-
-    def train(steps, lr, label, ticks=4, bs=256, **schedule):
-        steps = max(1, int(steps * args.steps_scale))
-        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
-        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
-        g = torch.Generator().manual_seed(1)
-        t0 = time.time()
-        for step in range(steps):
-            f = min(1.0, step / max(1, steps * 0.85))
-            for name, (a, b) in schedule.items():
-                if name == "sigma":
-                    value = math.exp(math.log(a) + (math.log(b) - math.log(a)) * f)
-                else:
-                    value = a + (b - a) * f
-                setattr(model, name, value)
-            idx = torch.randint(len(Xt), (bs,), generator=g)
-            xb = Xt[idx][:, -ticks:]
-            targets = torch.cat([xb[:, 1:], Yt[idx].unsqueeze(1)], dim=1)
-            pred = model(xb)
-            loss = F.mse_loss(pred[:, -1], targets[:, -1]) \
-                + 0.3 * F.mse_loss(pred, targets) \
-                + 1e-6 * torch.complex(model.W_re, model.W_im).abs().mean()
-            opt.zero_grad(); loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step(); sched.step()
-            if (step + 1) % 1000 == 0:
-                print(label, step + 1, "loss", round(loss.item(), 6),
-                      "val16", round(eval_rmse(Xn[val_idx], Yn[val_idx]), 6),
-                      "sec", round(time.time() - t0), flush=True)
-        history[label + "_val16"] = eval_rmse(Xn[val_idx], Yn[val_idx])
-        print(label, "done val16", history[label + "_val16"],
-              "test16", eval_rmse(Xtn, Ytn), flush=True)
-
-    train(5000, 2e-3, "qsoft", sigma=(0.08, 0.02), kappa=(3, 20))
-    train(3500, 1e-3, "qsoft2", sigma=(0.02, 0.012), kappa=(20, 40),
-          wquant=(0, 1))
-    train(3500, 7e-4, "hard", alpha=(0, 1))
-    train(2500, 4e-4, "hard2")
-
-    params = export_parameters(model)
-    params.save(HERE / "params" / "example.dcp")
-    params.save_json(HERE / "params" / "example.json")
-    ext = {
-        "encoder_weight": model.enc.weight.detach().numpy(),
-        "encoder_bias": model.enc.bias.detach().numpy(),
-        "decoder_weight": model.dec.weight.detach().numpy(),
-        "decoder_bias": model.dec.bias.detach().numpy(),
-        "mu": mu, "sd": sd,
+    denom = max(1, total)
+    return {
+        "samples": float(total),
+        "exact_symbol_acc": round(exact_sym / denom, 4),
+        "exact_phase_acc": round(exact_phase / denom, 4),
+        "phase_within_1bin_acc": round(near_phase / denom, 4),
+        "mean_angular_error_deg": round(ang_err_sum / denom, 2),
+        "amplitude_mae": round(amp_err_sum / denom, 4),
     }
-    np.savez(HERE / "external_encoder_decoder.npz", **ext)
-    torch.save(model.state_dict(), HERE / "surrogate.pt")
 
-    persistence = float(np.sqrt(np.mean((Xtn[:, -1] - Ytn) ** 2)))
-    result = {"persistence_rmse": persistence, "history": history,
-              "gain_shift": args.gain_shift}
-    for k in (1, 2, 4, 8):
-        rmse, act = evaluate(params, ext, Xtn, Ytn, ticks_per_input=k, activity=True)
-        result[f"integer_rmse_ticks{k}"] = rmse
-        if k == 1:
-            result["activity_per_tick"] = act
-        print(f"exact integer ticks={k} rmse={rmse:.6f}", flush=True)
-    print(json.dumps(result, indent=2))
-    (HERE / "train_result.json").write_text(json.dumps(result, indent=2) + "\n")
+
+def _align_output_map(
+    params: Parameters,
+    train_inputs: Sequence[Sequence[Symbol]],
+    train_targets: Sequence[Sequence[Symbol]],
+    warmup: int = 8,
+) -> Parameters:
+    """Align each output channel's (source_state, phase_rotation) on training states."""
+    model = DiscreteComplexPhysicalAI(params)
+    model.reset()
+    state_history: List[List[int]] = []
+    target_history: List[Sequence[Symbol]] = []
+    for t, (inp, tgt) in enumerate(zip(train_inputs, train_targets)):
+        model.step(inp)
+        if t >= warmup:
+            state_history.append(model.state_codes)
+            target_history.append(tgt)
+
+    # Candidate sources: focus on each channel's block and global best
+    new_output_map: List[Tuple[int, int]] = []
+    T = len(state_history)
+    state_arr = np.array(state_history, dtype=np.int32)  # (T, 256)
+    s_phase = state_arr >> 2
+    s_amp = state_arr & 0b11
+
+    for ch in range(OUTPUT_CHANNELS):
+        t_phase = np.array([row[ch].phase for row in target_history], dtype=np.int32)
+        t_amp = np.array([row[ch].amplitude for row in target_history], dtype=np.int32)
+
+        best_score = -1.0
+        best_pair = (ch * 8, encode_weight(0, 1, 0))
+        for src in range(STATE_SIZE):
+            sp = s_phase[:, src]
+            sa = s_amp[:, src]
+            amp_match = 1.0 - np.mean(np.abs(sa - t_amp)) / 3.0
+            # Try all 16 phase offsets
+            for rot in range(PHASES):
+                pred_p = (sp + rot) & 0x0F
+                diff = np.abs(pred_p - t_phase)
+                circ = np.minimum(diff, PHASES - diff)
+                near = np.mean(circ <= 1)
+                exact = np.mean(circ == 0)
+                score = 0.55 * exact + 0.30 * near + 0.15 * amp_match
+                if score > best_score:
+                    best_score = score
+                    best_pair = (src, encode_weight(rot, 1, 0))
+        new_output_map.append(best_pair)
+
+    return Parameters(
+        sources=params.sources,
+        weights=params.weights,
+        input_map=params.input_map,
+        output_map=new_output_map,
+        gain_shift=params.gain_shift,
+    )
+
+
+def _refine_discrete_weights(
+    params: Parameters,
+    train_inputs: Sequence[Sequence[Symbol]],
+    train_targets: Sequence[Sequence[Symbol]],
+    warmup: int = 8,
+    rounds: int = 2,
+) -> Parameters:
+    """Coordinate local search on active output-source weights using exact integer inference."""
+    best = Parameters(
+        sources=[list(r) for r in params.sources],
+        weights=[list(r) for r in params.weights],
+        input_map=list(params.input_map),
+        output_map=list(params.output_map),
+        gain_shift=params.gain_shift,
+    )
+    def _score(p: Parameters) -> float:
+        m = evaluate_model(DiscreteComplexPhysicalAI(p), train_inputs, train_targets, warmup=warmup)
+        return 0.55 * m["exact_phase_acc"] + 0.30 * m["phase_within_1bin_acc"] + 0.15 * m["exact_symbol_acc"]
+
+    best_score = _score(best)
+    # Focus refinement on the primary state element driving each output channel
+    out_sources = sorted({src for src, _w in best.output_map})
+    for _ in range(rounds):
+        improved = False
+        for row_idx in out_sources:
+            row_w = best.weights[row_idx]
+            for slot in range(FAN_IN):
+                phase, amp, delay = decode_weight(row_w[slot])
+                if amp == 0:
+                    continue
+                orig_w = row_w[slot]
+                best_w = orig_w
+                for dp in (-1, 1):
+                    cand_w = encode_weight((phase + dp) & 0x0F, amp, delay)
+                    row_w[slot] = cand_w
+                    sc = _score(best)
+                    if sc > best_score + 1e-6:
+                        best_score = sc
+                        best_w = cand_w
+                        improved = True
+                row_w[slot] = best_w
+        if not improved:
+            break
+    return best
+
+
+def train_coupled_wave_model(
+    train_ticks: int = 128,
+    test_ticks: int = 64,
+    ridge_lambda: float = 1e-2,
+    seed: int = 42,
+    refine_rounds: int = 2,
+) -> Tuple[Parameters, Dict[str, object]]:
+    """Train a 256-state DCP1 model on the coupled physical wave benchmark."""
+    all_inputs, all_targets = generate_coupled_wave_dataset(train_ticks + test_ticks, seed=seed)
+    train_in, train_tgt = all_inputs[:train_ticks], all_targets[:train_ticks]
+    test_in, test_tgt = all_inputs[train_ticks:], all_targets[train_ticks:]
+
+    # Build continuous complex input/target trajectories
+    U = np.array([[_symbol_to_complex(s) for s in row] for row in train_in], dtype=np.complex128)
+    Y = np.array([[_symbol_to_complex(s) for s in row] for row in train_tgt], dtype=np.complex128)
+
+    # Fit coupled complex linear dynamics: Y(t) ≈ U(t) @ A_curr^T + U(t-1) @ A_prev^T
+    X_curr = U[1:]        # (T-1, 32)
+    X_prev = U[:-1]       # (T-1, 32)
+    X = np.concatenate([X_curr, X_prev], axis=1)  # (T-1, 64)
+    T_tgt = Y[1:]         # (T-1, 32)
+
+    gram = X.conj().T @ X + ridge_lambda * np.eye(2 * INPUT_CHANNELS, dtype=np.complex128)
+    rhs = X.conj().T @ T_tgt
+    coeff = np.linalg.solve(gram, rhs).T  # (32, 64)
+    A_curr = coeff[:, :INPUT_CHANNELS]    # (32, 32)
+    A_prev = coeff[:, INPUT_CHANNELS:]    # (32, 32)
+
+    # Embed the 32-channel learned dynamics into the 256-state standard unit:
+    # Each channel ch owns an 8-element block starting at base = ch * 8.
+    # Element (ch * 8 + 0) directly receives external input u_ch(t).
+    # Element (ch * 8 + 4) aggregates the learned recurrent prediction for y_ch(t).
+    w_curr = np.zeros((STATE_SIZE, STATE_SIZE), dtype=np.complex128)
+    w_prev = np.zeros((STATE_SIZE, STATE_SIZE), dtype=np.complex128)
+
+    for ch in range(INPUT_CHANNELS):
+        in_node = ch * 8
+        pred_node = ch * 8 + 4
+        # Input echo buffer so both current and 1-tick-delayed states are available
+        w_curr[in_node, in_node] = 0.0
+        for src_ch in range(INPUT_CHANNELS):
+            src_node = src_ch * 8
+            w_curr[pred_node, src_node] = A_curr[ch, src_ch]
+            w_prev[pred_node, src_node] = A_prev[ch, src_ch]
+        # Auxiliary spatial smoothing / neighbor coupling nodes in the block
+        for offset in (1, 2, 3, 5, 6, 7):
+            node = ch * 8 + offset
+            w_curr[node, in_node] = 0.7 * np.exp(1j * (2.0 * math.pi * offset / PHASES))
+            w_curr[node, pred_node] = 0.3
+
+    # Map each input channel to its dedicated input buffer node (strong weight amp=6)
+    input_map = [(ch * 8, encode_weight(0, 6, 0)) for ch in range(INPUT_CHANNELS)]
+    output_map = [(ch * 8 + 4, encode_weight(0, 1, 0)) for ch in range(OUTPUT_CHANNELS)]
+
+    # Quantize continuous complex matrices to top-32 sparse DCP1 weights
+    params = build_parameters_from_matrices(
+        w_curr.tolist(),
+        w_prev.tolist(),
+        input_map=input_map,
+        output_map=output_map,
+        gain_shift=0,
+    )
+
+    # Calibrate gain_shift on training inputs
+    best_shift = auto_gain_shift(params, train_in[:48], target_mean_amp=1.9)
+    params = Parameters(
+        sources=params.sources,
+        weights=params.weights,
+        input_map=params.input_map,
+        output_map=params.output_map,
+        gain_shift=best_shift,
+    )
+
+    # Align output readouts directly on discrete states
+    params = _align_output_map(params, train_in, train_tgt)
+    pre_refine = evaluate_model(DiscreteComplexPhysicalAI(params), test_in, test_tgt)
+
+    # Optional discrete coordinate refinement
+    if refine_rounds > 0:
+        params = _refine_discrete_weights(params, train_in, train_tgt, rounds=refine_rounds)
+    post_refine = evaluate_model(DiscreteComplexPhysicalAI(params), test_in, test_tgt)
+
+    # Baseline (untrained empty model)
+    baseline = evaluate_model(DiscreteComplexPhysicalAI(Parameters.empty()), test_in, test_tgt)
+
+    metrics: Dict[str, object] = {
+        "task": "coupled_wave_next_step_prediction",
+        "train_ticks": train_ticks,
+        "test_ticks": test_ticks,
+        "gain_shift": params.gain_shift,
+        "crc32": f"0x{params.crc32():08x}",
+        "baseline_test": baseline,
+        "quantized_test": pre_refine,
+        "refined_test": post_refine,
+    }
+    return params, metrics
+
+
+def build_trained_test_vectors(params: Parameters, ticks: int = 8, seed: int = 42) -> dict:
+    inputs, _ = generate_coupled_wave_dataset(ticks, seed=seed)
+    model = DiscreteComplexPhysicalAI(params)
+    init = [0] * STATE_SIZE
+    model.reset(init)
+    records = []
+    for t in range(ticks):
+        in_codes = [s.code for s in inputs[t]]
+        out_codes = [s.code for s in model.step(in_codes)]
+        records.append(
+            {
+                "tick": t,
+                "inputs": in_codes,
+                "outputs": out_codes,
+                "state_sha256": hashlib.sha256(bytes(model.state_codes)).hexdigest(),
+            }
+        )
+    return {
+        "format": "discrete-complex-physical-ai-test-vectors",
+        "version": 1,
+        "initial_state": init,
+        "ticks": records,
+    }
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    parser = argparse.ArgumentParser(description="Train a Discrete Complex Physical AI model.")
+    parser.add_argument("--train-ticks", type=int, default=128)
+    parser.add_argument("--test-ticks", type=int, default=64)
+    parser.add_argument("--refine-rounds", type=int, default=2)
+    parser.add_argument("--out-prefix", default="trained", help="Output filename stem under params/")
+    args = parser.parse_args(argv)
+
+    root = Path(__file__).resolve().parent
+    params_dir = root / "params"
+    params_dir.mkdir(exist_ok=True)
+
+    params, metrics = train_coupled_wave_model(
+        train_ticks=args.train_ticks,
+        test_ticks=args.test_ticks,
+        refine_rounds=args.refine_rounds,
+    )
+    dcp_path = params_dir / f"{args.out_prefix}.dcp"
+    json_path = params_dir / f"{args.out_prefix}.json"
+    vec_path = root / f"test_vectors_{args.out_prefix}.json"
+
+    params.save(dcp_path)
+    params.save_json(json_path)
+    vec_path.write_text(
+        json.dumps(build_trained_test_vectors(params), indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    print(f"wrote {dcp_path} ({dcp_path.stat().st_size} bytes)")
+    print(f"wrote {json_path}")
+    print(f"wrote {vec_path}")
+    print(json.dumps(metrics, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
