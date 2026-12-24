@@ -336,30 +336,18 @@ class UnitArray:
             + (mag_sq >= thresholds[:, 1:2] ** 2)
             + (mag_sq >= thresholds[:, 2:3] ** 2)
         )
-        # Dots with the 16 unit vectors, using dot[k+8] = -dot[k].
-        # Sequential >= keeps the largest tied phase, matching the
-        # reference tie rule; the 15 -> 0 wrap is fixed up below.
-        i_val, q_val = acc[..., 0], acc[..., 1]
-        dots = [
-            256 * i_val,
-            237 * i_val + 98 * q_val,
-            181 * (i_val + q_val),
-            98 * i_val + 237 * q_val,
-            256 * q_val,
-            -98 * i_val + 237 * q_val,
-            181 * (q_val - i_val),
-            -237 * i_val + 98 * q_val,
-        ]
-        dots = dots + [-dot for dot in dots]
-        best = dots[0].copy()
-        phase = np.zeros(best.shape, dtype=np.int64)
-        for k in range(1, 16):
-            update = dots[k] >= best
-            best = np.where(update, dots[k], best)
-            phase = np.where(update, k, phase)
-        # Phase boundary rounds toward increasing phase number,
-        # including the 15 -> 0 wrap (DCP-SPEC-0.1 section 8.4).
-        phase = np.where((dots[0] == best) & (dots[15] == best), 0, phase)
+        # Pure-integer tangent-sector phase, matching quantize_vector_int.
+        i_val, q_val = acc[..., 0].astype(np.int64), acc[..., 1].astype(np.int64)
+        abs_i, abs_q = np.abs(i_val), np.abs(q_val)
+        scaled_q = abs_q << 20
+        sector = np.zeros(i_val.shape, dtype=np.int64)
+        for boundary in (208575, 700636, 1569305, 5271548):
+            sector += (scaled_q >= abs_i * boundary)
+        phase = np.where(
+            i_val >= 0,
+            np.where(q_val >= 0, sector, (16 - sector) & 0x0F),
+            np.where(q_val >= 0, (8 - sector) & 0x0F, (8 + sector) & 0x0F),
+        )
         codes = np.where(amplitude == 0, 0, (phase << 2) | amplitude)
         return codes.astype(np.uint8)
 
@@ -472,15 +460,17 @@ class UnitArray:
             + (mag_sq >= thresholds[:, 1:2] ** 2)
             + (mag_sq >= thresholds[:, 2:3] ** 2)
         )
-        dots = torch.matmul(acc, self._t_unit_vectors.T)
-        best = dots.max(dim=-1, keepdim=True).values
-        tied = dots == best
+        i_val, q_val = acc[..., 0], acc[..., 1]
+        abs_i, abs_q = i_val.abs(), q_val.abs()
+        scaled_q = abs_q << 20
+        sector = torch.zeros_like(i_val)
+        for boundary in (208575, 700636, 1569305, 5271548):
+            sector = sector + (scaled_q >= abs_i * boundary).to(torch.int64)
         phase = torch.where(
-            tied,
-            torch.arange(16, dtype=torch.int64, device=dev),
-            torch.tensor(-1, dtype=torch.int64, device=dev),
-        ).max(dim=-1).values
-        phase = torch.where(tied[..., 0] & tied[..., 15], torch.zeros_like(phase), phase)
+            i_val >= 0,
+            torch.where(q_val >= 0, sector, (16 - sector) & 0x0F),
+            torch.where(q_val >= 0, (8 - sector) & 0x0F, (8 + sector) & 0x0F),
+        )
         new_state = torch.where(
             amplitude == 0, torch.zeros_like(amplitude), (phase << 2) | amplitude
         )
