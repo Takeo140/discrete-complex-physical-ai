@@ -1,151 +1,183 @@
 # Discrete Complex Physical AI
 
-離散型複素数線形代数AIであり、離散型量子計算AIとも呼べる形の、
-物理AIのための計算核・計算規格の**原型**です。量子ハードウェアは
-使いません。古典ハードウェア上の離散複素状態・位相回転・量子化による
-決定的な整数計算です。
+A **prototype** computation core and standard for physical AI, in the form
+of discrete-complex linear-algebra AI — it can also be called discrete
+quantum-computing AI. No quantum hardware is used: it is deterministic
+integer computation on classical hardware, based on discrete complex
+states, phase rotation, and quantization.
 
-制御・通信・チップが同じ離散複素シンボルで通ることを狙い、数字は
-すべて2の冪で揃えています。狙いは最速ではなく、決定的な1tick更新、
-同じ規格で通ること、省電力方向の活動量削減です。
+The aim is for control, communication, and chips to pass through the same
+discrete complex symbol, with all numbers aligned to powers of two. The
+goal is not raw speed, but a deterministic one-tick update, a single
+standard format throughout, and activity reduction in the direction of
+lower power.
 
-核は決定的計算（表引き＋整数加算＋量子化）であり、学習モデルそのもの
-ではありません。学習は外側でパラメータを決める一方法にすぎず、最小二乗や
-システム同定などの解析的方法も使えます。用途ごとの差は、SIerや製造業・
-制御系の現場に合わせたオーダーパラメータで吸収します。
+The core is deterministic computation (table lookup + integer addition +
+quantization), not a learning model itself. Learning is only one way to
+determine parameters externally; analytical methods such as least squares
+and system identification can also be used. Differences between
+applications are absorbed by order parameters tailored to system
+integrators, manufacturing, and control sites.
 
-仕様書は [SPEC.md](SPEC.md)（DCP-SPEC-0.1、Draft、参照実装対応版）です。
+The specification is [SPEC.md](SPEC.md) (DCP-SPEC-0.1, Draft, reference
+implementation edition). Paper: https://doi.org/10.5281/zenodo.25588531 —
+Release: [v0.1.0](https://github.com/Takeo140/discrete-complex-physical-ai/releases/tag/v0.1.0).
+Japanese README: [README.ja.md](README.ja.md).
 
-## 仕様の核
+## Core of the standard
 
-| 項目 | 規格 |
+| Item | Specification |
 |---|---:|
-| 位相 | 16段階、4ビット |
-| 振幅 | 4段階、2ビット（0を含む） |
-| 状態 | 256要素 |
-| 接続 | 1要素あたり32本（総数8,192） |
-| 入力 | 32チャンネル（入力マップ付き） |
-| 出力 | 32チャンネル（出力マップ付き） |
-| 重み | 1接続1バイト（遅延1・振幅3・位相4ビット） |
-| パラメータ | ペイロード16,512バイト（ファイル16,532バイト） |
-| 更新 | 基本1tick固定。複数tickは任意拡張 |
-| 蓄積器 | 符号付き20ビット以上（24ビット推奨）、ラップアラウンド禁止 |
+| Phase | 16 levels, 4 bits |
+| Amplitude | 4 levels, 2 bits (including 0) |
+| State | 256 elements |
+| Connections | 32 per element (8,192 total) |
+| Input | 32 channels (with input map) |
+| Output | 32 channels (with output map) |
+| Weight | 1 byte per connection (1 delay bit, 3 amplitude bits, 4 phase bits) |
+| Parameters | 16,512-byte payload (16,532-byte file) |
+| Update | Fixed 1 tick by default; multiple ticks are an optional extension |
+| Accumulator | Signed 20 bits or more (24 bits recommended); wraparound prohibited |
 
-量子化器は整数判定で、atan2や平方根を使いません。位相境界では位相番号が
-増える方向へ丸めます。同点・近ゼロ・飽和の扱いも仕様で一意に決めています。
+The quantizer is an integer decision procedure and uses no atan2 or square
+root. At a phase boundary, rounding goes in the direction of increasing
+phase number. Ties, near-zero values, and saturation are also defined
+uniquely in the specification.
 
-256要素×32接続の更新は並列化しやすい形です。GPU風の一括更新でも、
-チップでの要素並列でも、同じ整数結果になります。通信シンボルと計算
-シンボルが同形式であるため、複数ユニット接続でも形式変換はパッキング
-のみです。実GPUでの測定はしていません。
+The update of 256 elements × 32 connections parallelizes easily. Whether
+updated in bulk in GPU style or element-parallel on a chip, the integer
+result is the same. Because the communication symbol and the computation
+symbol share the same format, connecting multiple units requires only
+packing, no format conversion. No measurement on a real GPU has been made.
 
-振幅0の接続・要素は寄与が正確に0であり、スキップできます。チップでは
-クロックゲーティング相当の停止が可能です。消費電力（ジュール）は
-未測定であり、活動量を代理指標として報告します。
+Connections and elements with amplitude 0 contribute exactly 0 and can be
+skipped. On a chip, clock-gating-equivalent stopping is possible. Power
+consumption (joules) has not been measured; activity is reported as a
+proxy indicator.
 
-## 実行
+## Running
 
-参照実装に依存ライブラリはありません。Python 3.9以降で動きます。
+The reference implementation has no dependencies and runs on Python 3.9 or
+later.
 
 ```bash
 python demo.py
 python -m unittest -v
 ```
 
-ベンチマーク評価（numpyが必要）:
+Benchmark evaluation (requires numpy):
 
 ```bash
 python evaluate.py
 ```
 
-同梱例パラメータの再生成（torchとnumpyが必要、外部パラメータ決定）:
+Regenerating the bundled example parameters (requires torch and numpy;
+external parameter determination):
 
 ```bash
 python train.py
 python generate_test_vectors.py
 ```
 
-## 使用例
+## Example
 
 ```python
 from model import DiscreteComplexPhysicalAI, Symbol
 
 model = DiscreteComplexPhysicalAI.load("params/example.dcp")
 inputs = [Symbol(phase=channel % 16, amplitude=2) for channel in range(32)]
-outputs = model.step(inputs)                 # 基本: 1tick
-print(model.last_activity)                   # 活動量（電力の代理指標）
-outputs = model.step_multi(inputs, ticks=4)  # 任意拡張: 複数tick
+outputs = model.step(inputs)                 # default: 1 tick
+print(model.last_activity)                   # activity (power proxy)
+outputs = model.step_multi(inputs, ticks=4)  # optional extension: multiple ticks
 print(outputs[:8])
 print(model.state_codes[:16])
 ```
 
-## 実測（合成物理系ベンチマーク、原型）
+## Measurements (synthetic physical-system benchmark, prototype)
 
-条件: 合成5系、窓16、学習seed42、テストseed999、テスト11,500窓、
-正規化RMSE。外部線形符号化・復号（580 float32、2,320バイト）は核の外で、
-別に数えています。詳細は [metrics.json](metrics.json)。
+Conditions: five synthetic systems, window 16, training seed 42, test
+seed 999, 11,500 test windows, normalized RMSE. The external linear
+encoder/decoder (580 float32, 2,320 bytes) sits outside the core and is
+counted separately. See [metrics.json](metrics.json) for details.
 
-| 項目 | 値 |
+| Item | Value |
 |---|---:|
-| 持続予測RMSE | 0.0153 |
-| 整数版RMSE（基本1tick） | 0.1141 |
-| 複数tick 2 / 4 / 8 | 0.1147 / 0.1145 / 0.1146（改善なし） |
-| 有効接続数 | 265 / tick（名目8,192の約3.2%） |
-| active要素数 | 37.0 / 256（振幅0が85.6%） |
-| 平均振幅レベル | 0.192 |
-| 状態通信 | 全状態192バイト（フレーム205）、位相のみ128バイト |
-| 差分フレーム（任意拡張） | 平均29.5バイト（変化8.7要素/tick） |
-| Python遅延 | 逐次1.40 ms/tick、ベクトル化一括0.287 ms/cell・tick（代理測定、チップ/GPU遅延ではない） |
-| 有界性 | ランダム入力10万tick、最大振幅レベル3、破綻なし |
+| Persistence RMSE | 0.0153 |
+| Integer model RMSE (default 1 tick) | 0.1141 |
+| Multiple ticks 2 / 4 / 8 | 0.1147 / 0.1145 / 0.1146 (no improvement) |
+| Effective connections | 265 / tick (about 3.2% of the nominal 8,192) |
+| Active elements | 37.0 / 256 (amplitude 0 = 85.6%) |
+| Mean amplitude level | 0.192 |
+| State communication | Full state 192 bytes (205-byte frame); phase only 128 bytes |
+| Differential frame (optional extension) | Mean 29.5 bytes (8.7 changed elements/tick) |
+| Python latency | Sequential 1.40 ms/tick; vectorized bulk 0.287 ms/cell·tick (proxy measurement, not chip/GPU latency) |
+| Boundedness | 100,000 ticks of random input, maximum amplitude level 3, no breakdown |
 
-**性能は原型段階であり、持続予測に届いていません。** 線形外挿の上限は
-RMSE約0.0021、連続値サロゲートでは約0.0073まで下がりましたが、6ビット
-量子化と入出力の細さが律速で、整数版は0.1141です。複数tickでも
-改善しませんでした。実用性能の追い込みは今後の課題であり、本原型の
-主張は規格・参照実装・活動量の形にあります。
+**Performance is at prototype stage and does not reach persistence.**
+The linear-extrapolation ceiling is RMSE about 0.0021, and a continuous
+surrogate reached about 0.0073, but 6-bit quantization and the narrow
+input/output are the bottleneck, leaving the integer model at 0.1141.
+Multiple ticks did not improve it either. Closing the gap to practical
+performance is future work; the claim of this prototype lies in the form
+of the standard, the reference implementation, and the activity profile.
 
-計算量の代理指標では、有効接続265/tickは名目8,192接続の約3.2%です。
-Transformer（603,136 MACs/token）やEnergy AI DCE（67,072 MACs/token）と
-比べる場合も、これはopsの代理指標の比較であり、電力そのものの主張では
-ありません。ジュールは未測定です。
+In computation proxy terms, 265 effective connections/tick is about 3.2%
+of the nominal 8,192 connections. Even when compared with a Transformer
+(603,136 MACs/token) or the Energy AI DCE (67,072 MACs/token), this is a
+comparison of ops proxies, not a claim about power itself. Joules have
+not been measured.
 
-## 限界
+## Limitations
 
-- 原型である。合成系のみで、実センサー、実ロボット、FPGA、チップ、
-  実GPUでの検証なし。
-- ジュール単位のエネルギーは未測定。活動量は代理指標である。
-- 有界性は安定性の証明ではない。振動・リミットサイクルは起こり得る。
-- 複数tickと差分フレームは任意拡張であり、基本規格／Version 1の
-  保証とは別である。
-- 訓練は単一seed、短時間の量子化前提訓練である。外部符号化・復号は
-  floatであり、核の16,512バイトペイロードには含まれない。
-- 閉ループ制御（振り子安定化、位相同期など）での実用評価は未実施である。
+- This is a prototype. Synthetic systems only; no validation on real
+  sensors, real robots, FPGAs, chips, or real GPUs.
+- Energy in joules has not been measured. Activity is a proxy indicator.
+- Boundedness is not a stability proof. Oscillation and limit cycles can
+  occur.
+- Multiple ticks and differential frames are optional extensions, separate
+  from the guarantees of the base standard / Version 1.
+- Training is a single seed, short quantization-aware training. The
+  external encoder/decoder is float and is not included in the core's
+  16,512-byte payload.
+- No practical closed-loop control evaluation (pendulum stabilization,
+  phase synchronization, etc.) has been performed.
 
-## ファイル
+## Files
 
-- `model.py`: ビット一致の参照実装、パラメータ形式、通信フレーム、活動量計数
-- `quantize.py`: 外で学習した連続複素数モデルを規格形式へ変換
-- `make_example_params.py`: 手作り局所結合例とテストベクター生成
-- `generate_test_vectors.py`: 同梱パラメータの適合テストベクター生成
-- `demo.py`: 32tickの動作デモ（同梱パラメータ、活動量表示）
-- `evaluate.py`: 合成物理系ベンチマーク、活動量、並列更新の代理測定（numpy）
-- `train.py`: 同梱例パラメータの外部パラメータ決定（torch、量子化前提訓練）
-- `test_model.py`: ユニットテスト
-- `SPEC.md`: 仕様書 DCP-SPEC-0.1（Draft、参照実装対応版）
-- `params/example.dcp` / `example.json`: 同梱例パラメータ
-- `external_encoder_decoder.npz`: ベンチマーク用外部符号化・復号
-- `test_vectors.json`: 実装一致確認用テストベクター（状態SHA256付き）
-- `metrics.json`: 実測値、活動量、訓練履歴
-- `.github/workflows/ci.yml`: CI（テストとデモ）
+- `model.py`: bit-exact reference implementation, parameter format,
+  communication frames, activity counting
+- `quantize.py`: converts an externally trained continuous complex model
+  into the standard format
+- `make_example_params.py`: hand-made local-coupling example and test
+  vector generation
+- `generate_test_vectors.py`: conformance test vectors for the bundled
+  parameters
+- `demo.py`: 32-tick demo (bundled parameters, activity display)
+- `evaluate.py`: synthetic physical-system benchmark, activity, and
+  parallel-update proxy measurement (numpy)
+- `train.py`: external parameter determination for the bundled example
+  parameters (torch, quantization-aware training)
+- `test_model.py`: unit tests
+- `SPEC.md`: specification DCP-SPEC-0.1 (Draft, reference implementation
+  edition)
+- `params/example.dcp` / `example.json`: bundled example parameters
+- `external_encoder_decoder.npz`: external encoder/decoder for the
+  benchmark
+- `test_vectors.json`: test vectors for implementation matching (with
+  state SHA256)
+- `metrics.json`: measured values, activity, training history
+- `.github/workflows/ci.yml`: CI (tests and demo)
 
-## 設計方針
+## Design policy
 
-- 型は規格化し、中身はオーダーで仕立てる
-- 計算は決定的に1tickで終える。推論を足す場合は任意拡張として明示する
-- 計算の形式と通信の形式を同じ離散複素数シンボルに揃える
-- 大規模化は状態256要素の標準ユニットを複数つないで行う
-- 状態と出力は量子化により構造的に有界
-- 振幅0は停止できる。活動量を測り、電力は主張しない
+- Standardize the form; tailor the contents by order
+- Finish computation deterministically in 1 tick; mark any added inference
+  explicitly as an optional extension
+- Align the computation format and the communication format on the same
+  discrete complex symbol
+- Scale by connecting multiple 256-element standard units
+- State and output are structurally bounded by quantization
+- Amplitude 0 can stop. Measure activity; make no claim about power
 
 ## License
 
