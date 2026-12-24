@@ -150,6 +150,7 @@ not been measured.
 - `codec.py`: scalar / I-Q sensor encoding and decoding, differential
   state frames
 - `cluster.py`: multi-unit execution over CRC16-protected state frames
+- `transport.py`: adaptive DP/DD framing, streaming parser, loopback and UDP links, watchdog node
 - `verify.py`: CRC, test-vector, boundedness, perturbation, and
   integer-consistency verification
 - `make_example_params.py`: hand-made local-coupling example and test
