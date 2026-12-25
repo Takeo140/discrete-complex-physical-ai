@@ -19,8 +19,7 @@ and system identification can also be used. Differences between
 applications are absorbed by order parameters tailored to system
 integrators, manufacturing, and control sites.
 
-The specification is [SPEC.md](SPEC.md) (DCP-SPEC-0.1, Draft, reference
-implementation edition). Paper: https://doi.org/10.5281/zenodo.25588531 —
+The specification is [SPEC.md](SPEC.md) (v1.0, Normative). Paper: https://doi.org/10.5281/zenodo.25588531 —
 Release: [v0.1.0](https://github.com/Takeo140/discrete-complex-physical-ai/releases/tag/v0.1.0).
 Large-scale arrangement profile: [LARGE-PROFILE.md](LARGE-PROFILE.md).
 
@@ -109,7 +108,7 @@ counted separately. See [metrics.json](metrics.json) for details.
 | Mean amplitude level | 0.188 |
 | State communication | Full state 192 bytes (205-byte frame); phase only 128 bytes |
 | Differential frame (optional extension) | Mean 29.3 bytes (8.7 changed elements/tick) |
-| Python latency | Sequential 1.07 ms/tick; vectorized bulk 0.300 ms/cell·tick (proxy measurement, not chip/GPU latency) |
+| Python latency | Sequential 0.26–0.28 ms/tick (example/trained, about 3,600–3,900 ticks/s); benchmark about 0.15 ms/tick (about 6,500 ticks/s) (proxy measurement, not chip/GPU latency) |
 | Boundedness | 100,000 ticks of random input, maximum amplitude level 3, no breakdown |
 
 **Performance is at prototype stage and does not reach persistence.**
@@ -161,8 +160,7 @@ not been measured.
 - `train.py`: external training pipeline (complex ridge regression,
   quantization, output alignment, discrete local search; numpy)
 - `test_model.py`: unit tests (12 tests)
-- `SPEC.md`: specification DCP-SPEC-0.1 (Draft, reference implementation
-  edition)
+- `SPEC.md`: specification v1.0 (Normative)
 - `params/example.dcp` / `example.json`: bundled example parameters
 - `params/trained.dcp` / `trained.json`: externally trained parameters
 - `test_vectors_trained.json`: test vectors for the trained parameters
