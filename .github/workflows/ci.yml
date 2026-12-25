@@ -23,4 +23,4 @@ jobs:
       - name: Run demo
         run: python demo.py
       - name: Run large AI        
-              run: python3 large/dcp_phys_large_ai.py
+        run: python3 large/dcp_phys_large_ai.py
