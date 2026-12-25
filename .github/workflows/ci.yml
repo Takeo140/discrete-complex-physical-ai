@@ -24,3 +24,8 @@ jobs:
         run: python demo.py
       - name: Run large AI        
         run: python3 large/dcp_phys_large_ai.py
+      - name: Install iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Run chip RTL tests against vectors
+        working-directory: chip
+        run: make test
