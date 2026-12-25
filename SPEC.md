@@ -1,565 +1,611 @@
-# 離散型複素数物理AI 標準ユニット仕様書
+# Discrete Complex Physical AI Standard Unit Specification
 
 ## Discrete Complex Physical AI Standard Unit Specification
 
-| 項目 | 内容 |
+| Item | Content |
 |---|---|
-| 文書番号 | DCP-SPEC-0.1 |
-| 版 | 0.1 |
-| 状態 | Draft、参照実装対応版 |
-| 発行日 | 2026年12月24日 |
-| 対応参照実装 | discrete-complex-physical-ai 0.1.0 |
-| パラメータ形式 | Version 1 |
-| 通信フレーム形式 | Version 1 |
+| Document number | DCP-SPEC-0.1 |
+| Version | 0.1 |
+| Status | Draft, reference-implementation edition |
+| Issue date | December 24, 2026 |
+| Corresponding reference implementation | discrete-complex-physical-ai 0.1.0 |
+| Parameter format | Version 1 |
+| Communication frame format | Version 1 |
 
-### 改訂履歴
+### Revision history
 
-| 版 | 日付 | 内容 |
+| Version | Date | Content |
 |---|---|---|
-| 0.1 | 2026年12月24日 | 初版。位相16、振幅4、状態256、接続32、入出力32を標準形式として定義 |
+| 0.1 | December 24, 2026 | Initial edition. Defines phase 16, amplitude 4, state 256, connections 32, and input/output 32 as the standard format |
 
-### 要求表現
+### Requirement expressions
 
-- **しなければならない**: 適合のために必須の要求
-- **すべきである**: 強く推奨される要求
-- **してもよい**: 任意の実装または運用
-- **対象外**: 本仕様では規定しない事項
+- **must**: a requirement mandatory for conformance
+- **should**: a strongly recommended requirement
+- **may**: an optional implementation or operation
+- **out of scope**: a matter not specified in this specification
 
-## 1 目的と位置づけ
+## 1 Purpose and positioning
 
-本仕様は、離散型複素数線形代数型の物理AIモデルを、製造業および制御系で
-使用できる標準ユニットとして定義する。離散複素状態・位相回転・量子化による
-計算であり、**離散型量子計算AI**とも呼べる形である。ただし量子ハードウェアは
-使わない。古典ハードウェア上の決定的な整数計算である。
+This specification defines a discrete-complex linear-algebra physical AI model
+as a standard unit usable in manufacturing and control systems. It is
+computation by discrete complex states, phase rotation, and quantization, and
+can also be called **discrete quantum-computing AI**. No quantum hardware is
+used, however. It is deterministic integer computation on classical hardware.
 
-狙いは最速ではない。**制御・通信・チップが同じ規格で通ること**、決定的な
-1tick更新、省電力方向の活動量削減である。目的は次を両立させることである。
+The aim is not maximum speed. It is **control, communication, and chips
+passing through the same standard**, deterministic 1-tick updates, and
+activity reduction in the direction of lower power. The purpose is to achieve
+all of the following together.
 
-- ハードウェアと入出力形式を規格化し、量産および交換を可能にする
-- 設備ごとの差異をオーダーパラメータに閉じ込める
-- 学習を外部で行い、推論を決定的かつ有界にする
-- 計算に用いる離散複素数シンボルと、通信に用いるシンボルを一致させる
-- ソフトウェア参照実装とチップ実装の結果をビット単位で照合できるようにする
+- Standardize hardware and input/output formats to enable mass production and replacement
+- Confine equipment-specific differences to order parameters
+- Perform learning externally and make inference deterministic and bounded
+- Make the discrete complex symbols used in computation identical to those used in communication
+- Allow bit-by-bit comparison of software reference implementations and chip implementations
 
-核は決定的計算（表引き＋整数加算＋量子化）であり、学習モデルそのものでは
-ない。学習は外側でパラメータを決める一方法にすぎず、最小二乗、システム
-同定、線形写像の量子化、専門家の設計などの解析的・計算的方法も同等に
-使える。評価は、(1) 計算規格としての正確さ・決定性・有界性・通信量・
-活動量・遅延と、(2) パラメータ決定法の性能を分けて行う。
+The core is deterministic computation (table lookup + integer addition +
+quantization), not a learning model itself. Learning is only one way to
+determine parameters externally; analytical and computational methods such as
+least squares, system identification, quantization of linear maps, and expert
+design can be used equally. Evaluation separates (1) correctness,
+determinism, boundedness, communication volume, activity, and latency as a
+computation standard from (2) the performance of the parameter-determination
+method.
 
-本書は試作仕様（Draft）であり、確立した標準ではない。チップ、FPGA、
-実センサー、実ロボットでの検証はまだない。
+This document is a prototype specification (Draft), not an established
+standard. There is as yet no validation on chips, FPGAs, real sensors, or
+real robots.
 
-## 2 適用範囲
+## 2 Scope
 
-### 2.1 対象
+### 2.1 In scope
 
-- 離散複素数シンボルの形式
-- 状態256要素の標準ユニット
-- 状態更新則と量子化
-- 入力32チャンネルおよび出力32チャンネルの論理形式
-- オーダーパラメータのバイナリ形式およびJSON形式
-- 状態通信フレーム
-- 学習結果をオーダーパラメータへ変換する境界
-- 適合性検証の方法
-- チップ実装に必要な論理要件
+- The format of discrete complex symbols
+- The standard unit with 256 state elements
+- The state update rule and quantization
+- The logical format of 32 input channels and 32 output channels
+- The binary and JSON formats of order parameters
+- State communication frames
+- The boundary for converting learning results into order parameters
+- Methods of conformance verification
+- Logical requirements needed for chip implementation
 
-想定用途は、モーター、インバータ、搬送軸、振動系、回転機械、ロボット
-関節、複数軸同期など、位相、同期、安定化が重要となる設備制御である。
+Intended uses are equipment control where phase, synchronization, and
+stabilization matter, such as motors, inverters, transport axes, vibration
+systems, rotating machinery, robot joints, and multi-axis synchronization.
 
-### 2.2 対象外
+### 2.2 Out of scope
 
-- 学習アルゴリズムそのもの
-- 画像認識、言語理解、長期計画などの上位知能
-- センサーおよびアクチュエータの電気的仕様
-- コネクタ、配線、通信物理層
-- 電源電圧、動作温度、EMC、筐体などの製品仕様
-- 機能安全認証そのもの
-- 差分通信形式（Version 1対象外。必要な場合は上位プロトコルまたは
-  任意拡張として別途定義する。第11.3節の任意拡張はその一例である）
-- 複数tick推論（基本規格の対象外。第10.3節の任意拡張である）
+- Learning algorithms themselves
+- Higher intelligence such as image recognition, language understanding, and long-term planning
+- Electrical specifications of sensors and actuators
+- Connectors, wiring, and communication physical layers
+- Product specifications such as supply voltage, operating temperature, EMC, and enclosures
+- Functional-safety certification itself
+- Differential communication formats (out of scope for Version 1. When needed,
+  define separately as an upper protocol or optional extension. The optional
+  extension in Section 11.3 is one example)
+- Multi-tick inference (out of scope for the base standard. It is the optional
+  extension in Section 10.3)
 
-電気的仕様、環境仕様、安全認証は、製品仕様書および適用規格で別途明示
-しなければならない。本仕様への適合だけでは、機能安全認証への適合を
-意味しない。
+Electrical specifications, environmental specifications, and safety
+certification must be stated separately in product specifications and
+applicable standards. Conformance to this specification alone does not imply
+conformance to functional-safety certification.
 
-## 3 用語
+## 3 Terms
 
-| 用語 | 定義 |
+| Term | Definition |
 |---|---|
-| シンボル | 位相4ビットと振幅2ビットからなる6ビットの離散複素数 |
-| 状態要素 | 標準ユニット内部の1個のシンボル。番号は0から255 |
-| 状態 | 256個の状態要素の集合 |
-| 接続 | ある状態要素へ入力される、接続元と重みの組 |
-| 重み | 遅延1ビット、振幅3ビット、位相4ビットからなる1バイト |
-| tick | 状態更新の最小時間単位 |
-| 標準ユニット | 本仕様で定義する状態256要素の推論単位 |
-| オーダーパラメータ | 設備または用途に合わせて外部で作成されるパラメータ一式 |
-| gain_shift | 量子化しきい値を2の冪で調整する0から7の値 |
-| 参照実装 | 本仕様の演算結果を定義するソフトウェア実装 |
-| 有効接続 | 重み振幅と接続元振幅がともに0でない接続。活動量の代理指標 |
-| 活動量 | 有効接続数、active要素数、平均振幅、差分通信量などの電力代理指標。ジュール実測ではない |
+| Symbol | A 6-bit discrete complex number consisting of 4-bit phase and 2-bit amplitude |
+| State element | One symbol inside the standard unit. Numbered 0 to 255 |
+| State | The set of 256 state elements |
+| Connection | A pair of source and weight input to a state element |
+| Weight | 1 byte consisting of 1-bit delay, 3-bit amplitude, and 4-bit phase |
+| tick | The minimum time unit of state update |
+| Standard unit | The inference unit with 256 state elements defined in this specification |
+| Order parameters | A set of parameters created externally to suit equipment or use |
+| gain_shift | A value from 0 to 7 that adjusts quantization thresholds by a power of two |
+| Reference implementation | The software implementation that defines the computation results of this specification |
+| Effective connection | A connection whose weight amplitude and source amplitude are both nonzero. A proxy indicator of activity |
+| Activity | Power proxy indicators such as effective connection count, active element count, mean amplitude, and differential communication volume. Not a joule measurement |
 
-## 4 設計原則
+## 4 Design principles
 
-### 4.1 規格とオーダーの分離
+### 4.1 Separation of standard and order
 
-標準ユニットの形式は固定する。設備ごとの差異は、接続先、重み、入出力
-マップ、gain_shiftからなるオーダーパラメータで表す。
+The format of the standard unit is fixed. Equipment-specific differences are
+expressed by order parameters consisting of sources, weights, input/output
+maps, and gain_shift.
 
-### 4.2 決定的推論
+### 4.2 Deterministic inference
 
-同じ初期状態、同じパラメータ、同じ入力列に対しては、常に同じ状態列と
-出力列を得なければならない。推論中の乱数、浮動小数点丸め、実行環境
-依存の近似を用いてはならない。
+For the same initial state, same parameters, and same input sequence, the
+same state sequence and output sequence must always be obtained. Random
+numbers, floating-point rounding, and environment-dependent approximations
+must not be used during inference.
 
-### 4.3 有界性
+### 4.3 Boundedness
 
-状態振幅と出力振幅は最大3に制限される。学習結果や入力の大きさに
-かかわらず、状態が発散してはならない。ただし有界性は制御安定性の
-証明ではない。振動やリミットサイクルは起こり得るため、パラメータ
-ごと・用途ごとに確認しなければならない。
+State amplitude and output amplitude are limited to a maximum of 3.
+Regardless of learning results or input magnitude, the state must not
+diverge. Boundedness is not a proof of control stability, however.
+Oscillation and limit cycles can occur, so they must be checked for each
+parameter set and each use.
 
-### 4.4 計算と通信の同型性
+### 4.4 Isomorphism of computation and communication
 
-状態、入力、出力、通信ペイロードは、同じ離散複素数シンボルを基礎とする。
-形式変換はパッキングとアンパッキングに限定する。
+State, input, output, and communication payloads are based on the same
+discrete complex symbols. Format conversion is limited to packing and
+unpacking.
 
-### 4.5 学習と推論の分離
+### 4.5 Separation of learning and inference
 
-学習は外部で行う。標準ユニットは学習を行わず、固定されたオーダー
-パラメータによる推論だけを実行する。学習アルゴリズムは標準化しない。
+Learning is performed externally. The standard unit does not learn; it only
+performs inference with fixed order parameters. Learning algorithms are not
+standardized.
 
-### 4.6 並列性と省電力方向
+### 4.6 Parallelism and the low-power direction
 
-256要素は同期更新であり、各要素は32接続の縮約である。要素並列・
-接続並列に展開しやすく、GPU風の一括更新、チップでの要素並列、
-通信シンボルとの同形式が同じ形で通る。最速を狙う規格ではなく、
-決定的1tickと活動量の少なさを狙う。
+The 256 elements are updated synchronously, and each element is a reduction of
+32 connections. It expands readily into element parallelism and connection
+parallelism, so GPU-style batch updates, element parallelism on chips, and
+the same format as communication symbols all pass through in the same form.
+It is not a standard aiming at maximum speed, but at deterministic 1-tick
+updates and low activity.
 
-振幅0の接続・要素は寄与が正確に0であり、スキップできる。チップでは
-クロックゲーティング相当の停止が可能である。消費電力（ジュール）は
-本仕様では主張しない。活動量を代理指標として測り、報告すべきである。
+Connections and elements with amplitude 0 contribute exactly 0 and can be
+skipped. On a chip, stopping equivalent to clock gating is possible. Power
+consumption (joules) is not claimed in this specification. Activity should be
+measured and reported as a proxy indicator.
 
-## 5 システム構成
+## 5 System configuration
 
-標準ユニットは、入力マップ、状態更新部、出力マップ、パラメータ保持部、
-状態通信部から構成される。
+The standard unit consists of an input map, a state update section, an output
+map, a parameter holding section, and a state communication section.
 
-| 構成要素 | 機能 |
+| Component | Function |
 |---|---|
-| 入力マップ | 32チャンネルの入力シンボルを状態要素へ注入する |
-| 状態更新部 | 256要素の状態を同期更新する |
-| 出力マップ | 状態要素から32チャンネルの出力シンボルを読み出す |
-| パラメータ保持部 | 接続先、重み、入出力マップ、gain_shiftを保持する |
-| 状態通信部 | 状態を192バイトに詰めて送受信する |
+| Input map | Injects 32 channels of input symbols into state elements |
+| State update section | Synchronously updates the 256-element state |
+| Output map | Reads out 32 channels of output symbols from state elements |
+| Parameter holding section | Holds sources, weights, input/output maps, and gain_shift |
+| State communication section | Packs the state into 192 bytes and sends/receives it |
 
-規模を拡大する場合は標準ユニットを複数接続する。各ユニットは局所的な
-力学系を担当し、状態シンボルを交換して同期する。小さい用途では一部の
-要素だけを使ってもよい（残りは振幅0で停止する）。
+To scale up, connect multiple standard units. Each unit is responsible for a
+local dynamical system and synchronizes by exchanging state symbols. For small
+uses, only some elements may be used (the rest stop at amplitude 0).
 
-## 6 基本シンボル（5つの数字）
+## 6 Basic symbol (the five numbers)
 
-> **位相16・振幅4・状態256・接続32・重み1バイト**
+> **Phase 16, amplitude 4, state 256, connections 32, weight 1 byte**
 
-### 6.1 位相と振幅
+### 6.1 Phase and amplitude
 
-1要素は6ビットの離散複素数シンボルである。
+One element is a 6-bit discrete complex symbol.
 
-| 項目 | ビット数 | 値域 | 意味 |
+| Item | Bits | Range | Meaning |
 |---|---:|---|---|
-| 位相 | 4 | 0から15 | 複素平面上の16方向 |
-| 振幅 | 2 | 0から3 | 信号の大きさ、強さ、確からしさ |
+| Phase | 4 | 0 to 15 | 16 directions on the complex plane |
+| Amplitude | 2 | 0 to 3 | Signal magnitude, strength, likelihood |
 
-位相1段階は22.5度である。位相0は実軸正方向、位相4は虚軸正方向、
-位相8は実軸負方向、位相12は虚軸負方向を表す。振幅0は無信号を表す。
-振幅0の場合、位相は0に正規化しなければならない。
+One phase step is 22.5 degrees. Phase 0 is the positive real axis, phase 4
+the positive imaginary axis, phase 8 the negative real axis, and phase 12
+the negative imaginary axis. Amplitude 0 represents no signal. When amplitude
+is 0, phase must be normalized to 0.
 
-振幅レベルの中心値は、外部の連続量との対応では0, 0.25, 0.50, 0.75と
-みなしてよい。核の整数演算では振幅レベルそのもの（0から3）を使う。
+Amplitude level center values may be regarded as 0, 0.25, 0.50, 0.75 in
+correspondence with external continuous quantities. The core integer
+computation uses the amplitude levels themselves (0 to 3).
 
-### 6.2 符号化
+### 6.2 Encoding
 
-シンボルコードは `code = (phase << 2) + amplitude` とする。コードの
-値域は0から63である。ソフトウェアAPIでは、64以上のコードを不正値と
-して拒否しなければならない。
+The symbol code is `code = (phase << 2) + amplitude`. The code range is 0 to
+63. Software APIs must reject codes of 64 or more as invalid values.
 
-## 7 標準ユニット
+## 7 Standard unit
 
-| 項目 | 値 |
+| Item | Value |
 |---|---:|
-| 状態要素数 | 256 |
-| 1要素あたりの接続数 | 32 |
-| 状態接続総数 | 8,192 |
-| 入力チャンネル数 | 32 |
-| 出力チャンネル数 | 32 |
-| 状態保持 | 現在状態と1tick前状態 |
-| 更新方式 | 全要素同期更新 |
-| 論理遅延 | 1tick |
+| State elements | 256 |
+| Connections per element | 32 |
+| Total state connections | 8,192 |
+| Input channels | 32 |
+| Output channels | 32 |
+| State retention | Current state and previous-tick state |
+| Update method | Synchronous update of all elements |
+| Logical delay | 1 tick |
 
-状態要素番号は0から255、入力および出力チャンネル番号は0から31とする。
-リセット直後の現在状態と1tick前状態は、すべて振幅0でなければならない。
-初期状態の読み込みは、試験モードまたは拡張機能として実装してもよい。
+State element numbers are 0 to 255, and input and output channel numbers are
+0 to 31. Immediately after reset, the current state and previous-tick state
+must all be amplitude 0. Loading an initial state may be implemented as a
+test mode or extension function.
 
-## 8 状態更新
+## 8 State update
 
-### 8.1 更新則
+### 8.1 Update rule
 
-状態要素iの次状態は次式で定める。
+The next state of state element i is defined by the following equation.
 
 ```text
 x_i(t+1) = Q( sum_j w_ij * x_j(t - d_ij) + sum_k v_ik * u_k(t) )
 ```
 
-ここでxは状態シンボル、uは入力シンボル、wは状態接続の重み、vは入力
-接続の重み、dは遅延、Qは量子化を表す。全状態要素は、同じ現在状態と
-1tick前状態を用いて同期更新しなければならない。更新途中の新状態を、
-同じtickの他要素の入力として用いてはならない。
+Here x is a state symbol, u an input symbol, w a state-connection weight, v
+an input-connection weight, d delay, and Q quantization. All state elements
+must be updated synchronously using the same current state and previous-tick
+state. A new state in the middle of updating must not be used as input to
+other elements in the same tick.
 
-### 8.2 接続と重み
+### 8.2 Connections and weights
 
-各状態要素は32本の接続スロットを持つ。各スロットは、接続元状態番号
-1バイトと重み1バイトからなる。
+Each state element has 32 connection slots. Each slot consists of a 1-byte
+source state number and a 1-byte weight.
 
-| ビット | 項目 | 値域 |
+| Bits | Item | Range |
 |---|---|---|
-| 7 | 遅延 | 0は現在状態、1は1tick前状態 |
-| 6から4 | 重み振幅 | 0から7 |
-| 3から0 | 位相回転 | 0から15 |
+| 7 | Delay | 0 is current state, 1 is previous-tick state |
+| 6 to 4 | Weight amplitude | 0 to 7 |
+| 3 to 0 | Phase rotation | 0 to 15 |
 
-重み振幅0は切断を表す。この場合、位相と遅延の値は結果に影響しては
-ならない。接続スロットの順序は、整数加算の可換性により数学的結果へ
-影響しない。ただし、パラメータファイル内の順序は保持しなければならない。
+Weight amplitude 0 represents disconnection. In this case, the phase and
+delay values must not affect the result. The order of connection slots does
+not affect the mathematical result due to commutativity of integer addition.
+The order within the parameter file must be preserved, however.
 
-### 8.3 I/Q蓄積
+### 8.3 I/Q accumulation
 
-シンボルへ重みを適用する場合、位相は
-`rotated_phase = (symbol_phase + weight_phase) mod 16` で回転させ、
-寄与の大きさは `magnitude = symbol_amplitude * weight_amplitude` とする。
-回転後のベクトルは、付録AのI/Q表（単位ベクトル、大きさ256）を用いて
-`unit_vector[rotated_phase] * magnitude` として蓄積器へ加算する。
-入力マップの寄与も同じ規則である。
+When applying a weight to a symbol, rotate the phase by
+`rotated_phase = (symbol_phase + weight_phase) mod 16`, and the contribution
+magnitude is `magnitude = symbol_amplitude * weight_amplitude`. The rotated
+vector is added to the accumulator as
+`unit_vector[rotated_phase] * magnitude`, using the I/Q table in Appendix A
+(unit vectors, magnitude 256). Input map contributions follow the same rule.
 
-蓄積は整数演算で正確に行わなければならない。量子化前の丸め、浮動
-小数点変換、近似を用いてはならない。蓄積器は、少なくとも符号付き
-20ビットのI成分とQ成分を持たなければならない。実装上の余裕として、
-符号付き24ビットを推奨する。蓄積器があふれる場合に、符号が反転する
-ラップアラウンドを起こしてはならない（飽和させる）。適合パラメータの
-到達可能な蓄積 magnitude は2^19未満であり、20ビットで正確に収まる。
+Accumulation must be performed exactly in integer arithmetic. Rounding before
+quantization, floating-point conversion, and approximation must not be used.
+The accumulator must have at least signed 20-bit I and Q components. Signed
+24 bits is recommended for implementation margin. When the accumulator
+overflows, sign-inverting wraparound must not occur (saturate instead). The
+reachable accumulation magnitude of conforming parameters is less than 2^19
+and fits exactly in 20 bits.
 
-重み振幅または接続元振幅が0の接続は寄与0であり、スキップしてよい。
-活動量の計数では有効接続として数えない。
+Connections whose weight amplitude or source amplitude is 0 contribute 0 and
+may be skipped. They are not counted as effective connections in activity
+counting.
 
-### 8.4 量子化
+### 8.4 Quantization
 
-I/Q蓄積ベクトルの大きさをrとする。単位ベクトルの大きさは256である。
+Let r be the magnitude of the I/Q accumulation vector. The unit vector
+magnitude is 256.
 
-| 条件 | 出力振幅 |
+| Condition | Output amplitude |
 |---|---:|
 | `r < 128 * 2^gain_shift` | 0 |
 | `r < 384 * 2^gain_shift` | 1 |
 | `r < 640 * 2^gain_shift` | 2 |
-| それ以外 | 3 |
+| Otherwise | 3 |
 
-出力位相は、蓄積ベクトルの角度に最も近い16位相とする。ちょうど境界に
-ある場合は、位相番号が増える方向へ丸めなければならない（位相15と0の
-境界では0を選ぶ）。振幅0の場合は位相0とする。gain_shiftは0から7の
-範囲とし、オーダーパラメータに含める。
+The output phase is the one of the 16 phases nearest to the angle of the
+accumulation vector. Exactly on a boundary, round toward increasing phase
+number (at the phase 15/0 boundary, choose 0). When amplitude is 0, phase is
+0. gain_shift is in the range 0 to 7 and is included in the order parameters.
 
-参照実装は平方根とatan2を使わず、大きさの二乗比較と整数内積で
-量子化する。チップ実装も等価な整数判定でなければならない。
+The reference implementation quantizes by squared-magnitude comparison and
+integer dot products, without square roots or atan2. Chip implementations
+must use equivalent integer determination.
 
-### 8.5 遅延
+### 8.5 Delay
 
-遅延ビットが0の接続は現在状態を参照する。遅延ビットが1の接続は
-1tick前状態を参照する。状態更新後、更新前の現在状態が次tickの
-1tick前状態となる。
+Connections with delay bit 0 refer to the current state. Connections with
+delay bit 1 refer to the previous-tick state. After state update, the
+pre-update current state becomes the next tick's previous-tick state.
 
-## 9 入出力
+## 9 Input/output
 
-### 9.1 入力マップ
+### 9.1 Input map
 
-入力マップは32エントリからなる。各エントリは、注入先状態番号1バイトと
-重み1バイトである。複数チャンネルを同じ状態要素へ注入してもよい。
-入力はtick開始時点でラッチし、状態更新中は変化させてはならない。
-Version 1では、入力マップ重みの遅延ビットは0でなければならない。
+The input map consists of 32 entries. Each entry is a 1-byte injection-target
+state number and a 1-byte weight. Multiple channels may inject into the same
+state element. Input is latched at the start of the tick and must not change
+during state update. In Version 1, the delay bit of input map weights must
+be 0.
 
-### 9.2 出力マップ
+### 9.2 Output map
 
-出力マップは32エントリからなる。各エントリは、読み出し元状態番号
-1バイトと重み1バイトである。出力位相は、読み出し元状態の位相へ出力
-重みの位相を加えた値とする。出力振幅は、読み出し元状態の振幅を保持
-する。出力重み振幅0、または読み出し元振幅0の場合、出力は振幅0とする。
-複数チャンネルが同じ状態要素を読み出してもよい。出力は次tickまで
-保持すべきである。Version 1では、出力マップ重みの遅延ビットは0で
-なければならない。
+The output map consists of 32 entries. Each entry is a 1-byte readout-source
+state number and a 1-byte weight. The output phase is the readout source
+state's phase plus the output weight's phase. The output amplitude retains
+the readout source state's amplitude. When output weight amplitude is 0, or
+readout source amplitude is 0, the output is amplitude 0. Multiple channels
+may read out the same state element. Output should be held until the next
+tick. In Version 1, the delay bit of output map weights must be 0.
 
-### 9.3 スカラー量の符号化
+### 9.3 Encoding scalar quantities
 
-符号付きスカラー量は、正の値を位相0、負の値を位相8、絶対値を振幅
-0から3へ量子化することを基本として符号化できる。回転角、交流位相、
-振動位相などの周期量は、位相0から15へ直接写像する。I/Q信号は、
-最も近い離散複素数シンボルへ量子化する。具体的なセンサー値から
-シンボルへの換算は、設備ごとのオーダー仕様で定義しなければならない。
+A signed scalar quantity can basically be encoded by quantizing positive
+values to phase 0, negative values to phase 8, and absolute value to
+amplitude 0 to 3. Periodic quantities such as rotation angle, AC phase, and
+vibration phase map directly to phase 0 to 15. I/Q signals are quantized to
+the nearest discrete complex symbol. The specific conversion from sensor
+values to symbols must be defined in the equipment-specific order
+specification.
 
-## 10 パラメータ形式
+## 10 Parameter format
 
-### 10.1 バイナリ形式
+### 10.1 Binary format
 
-バイナリパラメータは、20バイトのヘッダーと16,512バイトのペイロード
-からなる。ファイル全体は16,532バイトである。数値はリトルエンディアン
-とする。核の再帰パラメータは16,384バイト、入出力マップ128バイトである。
+Binary parameters consist of a 20-byte header and a 16,512-byte payload. The
+whole file is 16,532 bytes. Numbers are little-endian. Core recurrent
+parameters are 16,384 bytes, and input/output maps are 128 bytes.
 
-### 10.2 ヘッダー
+### 10.2 Header
 
-| オフセット | サイズ | 項目 | 値 |
+| Offset | Size | Item | Value |
 |---:|---:|---|---|
-| 0 | 4 | マジック | ASCIIでDCP1 |
-| 4 | 1 | 形式バージョン | 1 |
-| 5 | 2 | 状態要素数 | 256 |
-| 7 | 1 | 接続数 | 32 |
-| 8 | 1 | 入力チャンネル数 | 32 |
-| 9 | 1 | 出力チャンネル数 | 32 |
-| 10 | 1 | gain_shift | 0から7 |
-| 11 | 1 | 予約 | 書き込み時は0 |
-| 12 | 4 | ペイロード長 | 16,512 |
-| 16 | 4 | ペイロードCRC32 | IEEE CRC32 |
+| 0 | 4 | Magic | DCP1 in ASCII |
+| 4 | 1 | Format version | 1 |
+| 5 | 2 | State elements | 256 |
+| 7 | 1 | Connections | 32 |
+| 8 | 1 | Input channels | 32 |
+| 9 | 1 | Output channels | 32 |
+| 10 | 1 | gain_shift | 0 to 7 |
+| 11 | 1 | Reserved | 0 when writing |
+| 12 | 4 | Payload length | 16,512 |
+| 16 | 4 | Payload CRC32 | IEEE CRC32 |
 
-読み込み側は、マジック、バージョン、寸法、ペイロード長、CRC32を検証
-しなければならない。検証に失敗したパラメータで出力を有効化しては
-ならない。予約バイトは、書き込み時に0とし、読み込み時に無視してもよい。
+The reader must verify the magic, version, dimensions, payload length, and
+CRC32. Output must not be enabled with parameters that fail verification. The
+reserved byte is 0 when writing and may be ignored when reading.
 
-### 10.3 ペイロード配置
+### 10.3 Payload layout
 
-| オフセット | サイズ | 内容 |
+| Offset | Size | Content |
 |---:|---:|---|
-| 20 | 8,192 | 接続元状態番号。256行×32列 |
-| 8,212 | 8,192 | 状態接続重み。256行×32列 |
-| 16,404 | 64 | 入力マップ。32エントリ×2バイト |
-| 16,468 | 64 | 出力マップ。32エントリ×2バイト |
+| 20 | 8,192 | Source state numbers. 256 rows x 32 columns |
+| 8,212 | 8,192 | State connection weights. 256 rows x 32 columns |
+| 16,404 | 64 | Input map. 32 entries x 2 bytes |
+| 16,468 | 64 | Output map. 32 entries x 2 bytes |
 
-接続元と重みは、状態要素番号の昇順に格納する。各行内では接続スロット
-番号の昇順とする。
+Sources and weights are stored in ascending state element number order.
+Within each row, in ascending connection slot number order.
 
-### 10.4 JSON形式
+### 10.4 JSON format
 
-JSON形式は、検査、差分確認、オーダー作業のために用いる。format、
-version、state_size、fan_in、input_channels、output_channels、
-gain_shift、sources、weights、input_map、output_mapを含まなければ
-ならない。数値は10進整数とする。JSON形式とバイナリ形式は、相互変換で
-値が変化してはならない。
+The JSON format is used for inspection, difference checking, and order work.
+It must include format, version, state_size, fan_in, input_channels,
+output_channels, gain_shift, sources, weights, input_map, and output_map.
+Numbers are decimal integers. Values must not change in mutual conversion
+between JSON format and binary format.
 
-### 10.5 パラメータ管理
+### 10.5 Parameter management
 
-オーダーパラメータは、版数、作成日、対象設備、検証記録と対応付けて
-保管すべきである。パラメータ切り替えはtick境界で行わなければならない。
-設備を停止した状態、または安全状態で切り替えることを推奨する。
-切り替えに失敗した場合は、旧パラメータを保持するか、出力を振幅0に
-するか、その挙動を製品仕様で明示しなければならない。CRC32は破損検出用
-であり、改ざん防止を目的としない。必要な場合は、電子署名を別途用いる
-べきである。
+Order parameters should be stored in association with version number, creation
+date, target equipment, and verification records. Parameter switching must be
+performed at tick boundaries. Switching with equipment stopped, or in a safe
+state, is recommended. When switching fails, whether to retain the old
+parameters or set output to amplitude 0 must be stated in the product
+specification. CRC32 is for corruption detection, not tamper prevention. When
+needed, electronic signatures should be used separately.
 
-センサー符号化・出力復号など核の外側のパラメータは上記に含まれず、
-別に数えなければならない。
+Parameters outside the core, such as sensor encoding and output decoding, are
+not included in the above and must be counted separately.
 
-## 11 通信形式
+## 11 Communication format
 
-### 11.1 状態パッキング
+### 11.1 State packing
 
-状態256要素は192バイトに詰める。
+The 256-element state is packed into 192 bytes.
 
-| 部分 | サイズ | 配置 |
+| Part | Size | Layout |
 |---|---:|---|
-| 位相部 | 128バイト | 2要素の位相を1バイトへ格納 |
-| 振幅部 | 64バイト | 4要素の振幅を1バイトへ格納 |
+| Phase part | 128 bytes | Phases of 2 elements stored in 1 byte |
+| Amplitude part | 64 bytes | Amplitudes of 4 elements stored in 1 byte |
 
-位相部では、先の要素を上位4ビット、後の要素を下位4ビットとする。
-振幅部では、先の要素から順に、ビット7から6、5から4、3から2、1から0へ
-格納する。位相のみの送信は128バイトであるが振幅を落とすため非可逆で
-あり、Version 1の状態フレームではない。
+In the phase part, the earlier element is the upper 4 bits and the later
+element the lower 4 bits. In the amplitude part, elements are stored in order
+into bits 7 to 6, 5 to 4, 3 to 2, and 1 to 0. Phase-only transmission is 128
+bytes but drops amplitude, so it is lossy and is not a Version 1 state frame.
 
-### 11.2 状態フレーム
+### 11.2 State frame
 
-状態フレームは205バイトである。数値はリトルエンディアンとする。
+The state frame is 205 bytes. Numbers are little-endian.
 
-| オフセット | サイズ | 項目 |
+| Offset | Size | Item |
 |---:|---:|---|
-| 0 | 2 | マジック。ASCIIでDP |
-| 2 | 1 | フレームバージョン。1 |
-| 3 | 2 | シーケンス番号 |
-| 5 | 4 | タイムスタンプ。ミリ秒 |
-| 9 | 2 | ペイロード長。192 |
-| 11 | 192 | 状態ペイロード |
+| 0 | 2 | Magic. DP in ASCII |
+| 2 | 1 | Frame version. 1 |
+| 3 | 2 | Sequence number |
+| 5 | 4 | Timestamp. Milliseconds |
+| 9 | 2 | Payload length. 192 |
+| 11 | 192 | State payload |
 | 203 | 2 | CRC16-CCITT |
 
-CRC16-CCITTの生成多項式は0x1021、初期値は0xFFFFとする。CRCはフレーム
-先頭からペイロード末尾までを対象とし、リトルエンディアンで格納する。
-シーケンス番号とタイムスタンプは、それぞれのビット幅で循環する。
-受信側は、バージョン、ペイロード長、CRCを検証しなければならない。
+The CRC16-CCITT generator polynomial is 0x1021 and the initial value is
+0xFFFF. The CRC covers from the frame start to the payload end and is stored
+little-endian. Sequence number and timestamp wrap at their respective bit
+widths. The receiver must verify version, payload length, and CRC.
 
-### 11.3 複数ユニット接続と差分形式（任意拡張）
+### 11.3 Multi-unit connection and differential format (optional extension)
 
-状態フレームはユニットIDを含まない。複数ユニットを同一バスへ接続する
-場合は、物理ポート、上位プロトコル、または設備側の配線で送信元を
-識別しなければならない。
+The state frame does not include a unit ID. When connecting multiple units to
+the same bus, the source must be identified by physical port, upper protocol,
+or equipment-side wiring.
 
-変化した要素だけを送る差分形式は、Version 1の対象外とする。必要な
-場合は、上位プロトコルまたは任意拡張として別途定義する。参照実装は
-任意拡張として次を実装する。適合区分Dの要求ではない。
+The differential format, which sends only changed elements, is out of scope
+for Version 1. When needed, define it separately as an upper protocol or
+optional extension. The reference implementation implements the following as
+an optional extension. It is not a requirement of conformance class D.
 
 ```text
-マジック "DD" | バージョン u8=1 | フラグ u8=0 |
-タイムスタンプ u32 LE | 件数 u16 LE |
-項目: 件数 × (要素番号 u8, シンボルコード u8) |
-CRC16-CCITT（前部全体、リトルエンディアン格納）
+Magic "DD" | version u8=1 | flags u8=0 |
+timestamp u32 LE | count u16 LE |
+items: count x (element number u8, symbol code u8) |
+CRC16-CCITT (whole preceding part, stored little-endian)
 ```
 
-上乗せは12バイト、変化1要素あたり2バイトである。状態が密に変化する
-場合は全状態フレームより大きくなるため、送信側は小さい方を選ぶべき
-である。複数ユニットの同期方針（時計源、遅延、再同期）は未定義である。
+Overhead is 12 bytes, and 2 bytes per changed element. When state changes
+densely it becomes larger than the full state frame, so the sender should
+choose the smaller. Multi-unit synchronization policy (clock source, delay,
+resynchronization) is undefined.
 
-## 12 タイミングと並列実装
+## 12 Timing and parallel implementation
 
-tick周波数は、対象設備の力学系に合わせて選ぶ。同じパラメータでも、
-tick周波数が変われば物理的挙動は変わるため、オーダー仕様にtick周波数を
-明記しなければならない。推奨クラスは次表のとおりである。
+Tick frequency is chosen to suit the dynamics of the target equipment. Even
+with the same parameters, physical behavior changes when tick frequency
+changes, so tick frequency must be stated in the order specification.
+Recommended classes are as follows.
 
-| クラス | tick周波数 | 想定 |
+| Class | Tick frequency | Assumption |
 |---|---:|---|
-| L | 1kHz | プロセス系、低速設備 |
-| M | 10kHz | 搬送、振動、モーション制御 |
-| H | 100kHz | モーター電流、電力変換、高速安定化 |
+| L | 1kHz | Process systems, low-speed equipment |
+| M | 10kHz | Transport, vibration, motion control |
+| H | 100kHz | Motor current, power conversion, high-speed stabilization |
 
-入力はtick開始時点でラッチし、状態更新後に得られた出力を次tickまで
-保持する。論理遅延は1tickとする。実装は、最大ジッタを製品仕様で明示
-しなければならない。ジッタはtick周期の1パーセント未満を推奨する。
+Input is latched at the start of the tick, and output obtained after state
+update is held until the next tick. Logical delay is 1 tick. Implementations
+must state maximum jitter in the product specification. Jitter of less than
+1 percent of the tick period is recommended.
 
-更新は256要素×32接続の並列縮約である。GPU風の一括更新、SIMD、
-チップでの要素並列はいずれも同じ整数結果を与えなければならない。
-並列化は結果を変える理由にならない。通信シンボルと計算シンボルが
-同形式であるため、複数ユニット接続でも形式変換はパッキングのみである。
+Update is a parallel reduction of 256 elements x 32 connections. GPU-style
+batch updates, SIMD, and element parallelism on chips must all give the same
+integer result. Parallelization is not a reason to change results. Because
+communication symbols and computation symbols have the same format, format
+conversion in multi-unit connection is packing only.
 
-### 12.1 複数tick推論（任意拡張）
+### 12.1 Multi-tick inference (optional extension)
 
-基本規格は入力1つにつき1tick、固定1tick遅延である。複数tick推論は
-基本保証の外にある任意拡張で、遅延に余裕がある用途だけが使う。
-K内部tick（K=1が基本）では、同じ入力32シンボルを保持して毎tick
-再注入し、状態は通常のtick規則で更新し、出力はK tick目終了後に読む。
-遅延・表引き・整数加算・活動量はK倍になる。Kは性能主張に必ず明記し、
-K>1の結果を基本規格の結果として報告してはならない。
+The base standard is 1 tick per input, fixed 1-tick delay. Multi-tick
+inference is an optional extension outside the base guarantee, used only by
+applications with delay margin. With K internal ticks (K=1 is the base), the
+same 32 input symbols are held and re-injected every tick, state is updated by
+the normal tick rules, and output is read after the K-th tick ends. Delay,
+table lookups, integer additions, and activity become K times. K must always
+be stated in performance claims, and K>1 results must not be reported as base
+standard results.
 
-## 13 学習とオーダー
+## 13 Learning and order
 
-### 13.1 学習の位置づけ
+### 13.1 Positioning of learning
 
-学習は標準ユニットの外部で行う。学習方法は、連続複素数モデルの学習、
-量子化を前提とした学習、システム同定、最適化、専門家の設計、既存
-制御則からの変換など、任意としてよい。標準化する境界は、学習結果を
-本仕様の接続先、重み、入出力マップ、gain_shiftへ変換した時点である。
+Learning is performed outside the standard unit. Learning methods may be
+arbitrary, such as learning continuous complex models, quantization-aware
+learning, system identification, optimization, expert design, and conversion
+from existing control laws. The boundary to standardize is the point at which
+learning results are converted into this specification's sources, weights,
+input/output maps, and gain_shift.
 
-### 13.2 量子化変換
+### 13.2 Quantization conversion
 
-連続複素数行列から変換する場合は、各状態要素について絶対値の大きい
-接続を最大32本まで選び、接続の角度を最も近い16位相へ、絶対値を重み
-振幅0から7へ量子化し、必要な接続に遅延ビットを設定し、不足する接続
-スロットは重み振幅0で埋めることを基本とする。量子化を前提とした学習、
-または量子化後の再調整を行うべきである。変換後は、参照実装による
-閉ループ検証を行わなければならない。
+When converting from a continuous complex matrix, the basis is: for each state
+element, select up to 32 connections with large absolute values, quantize
+connection angles to the nearest of 16 phases, absolute values to weight
+amplitude 0 to 7, set delay bits on needed connections, and fill insufficient
+connection slots with weight amplitude 0. Quantization-aware learning, or
+readjustment after quantization, should be performed. After conversion,
+closed-loop verification with the reference implementation must be performed.
 
-パラメータ決定では、精度だけでなく活動量（有効接続数、振幅0の割合、
-平均振幅、差分通信量）も記録し、精度と活動量の両方を報告すべきである。
+In parameter determination, record not only accuracy but also activity
+(effective connection count, fraction of amplitude 0, mean amplitude,
+differential communication volume), and report both accuracy and activity.
 
-### 13.3 納品物
+### 13.3 Deliverables
 
-| 納品物 | 内容 |
+| Deliverable | Content |
 |---|---|
-| バイナリパラメータ | 標準ユニットへ読み込む形式 |
-| JSONパラメータ | 検査および差分確認用 |
-| テストベクター | 初期状態、入力列、期待出力、状態コード列とそのSHA256 |
-| 検証記録 | 安定性、外乱応答、出力範囲、異常時動作、活動量 |
-| オーダー仕様 | tick周波数、入出力換算、対象設備、版数 |
+| Binary parameters | Format loaded into the standard unit |
+| JSON parameters | For inspection and difference checking |
+| Test vectors | Initial state, input sequence, expected output, state code sequence and its SHA256 |
+| Verification record | Stability, disturbance response, output range, abnormal-operation behavior, activity |
+| Order specification | Tick frequency, input/output conversion, target equipment, version number |
 
-## 14 検証と適合性
+## 14 Verification and conformance
 
-### 14.1 適合区分
+### 14.1 Conformance classes
 
-| 区分 | 対象 | 主な要求 |
+| Class | Target | Main requirements |
 |---|---|---|
-| A | パラメータファイル | 形式、寸法、CRC、値域 |
-| B | ソフトウェア実装 | 参照実装とのビット単位一致 |
-| C | ハードウェアユニット | 更新則、タイミング、異常時動作 |
-| D | 通信実装 | パッキング、フレーム、CRC |
+| A | Parameter file | Format, dimensions, CRC, ranges |
+| B | Software implementation | Bit-by-bit agreement with the reference implementation |
+| C | Hardware unit | Update rule, timing, abnormal-operation behavior |
+| D | Communication implementation | Packing, frame, CRC |
 
-適合を主張する場合は、区分と仕様版を明示しなければならない。
+When claiming conformance, the class and specification version must be stated.
 
-### 14.2 テストベクター
+### 14.2 Test vectors
 
-テストベクターは、初期状態256要素、tickごとの入力32チャンネル、
-tickごとの期待出力32チャンネル、tickごとの状態コード列とそのSHA256を
-含まなければならない。ソフトウェア実装およびハードウェアユニットは、
-テストベクターに対してビット単位で一致しなければならない。
+Test vectors must include the 256-element initial state, 32 input channels per
+tick, 32 expected output channels per tick, and the state code sequence per
+tick and its SHA256. Software implementations and hardware units must agree
+bit by bit against the test vectors.
 
-### 14.3 検証項目
+### 14.3 Verification items
 
-少なくとも次を検証しなければならない。
+At least the following must be verified.
 
-- シンボルと重みの符号化および復号
-- 量子化しきい値と位相境界（境界では位相番号が増える方向）
-- パラメータCRC不一致時の出力無効化
-- リセット後の状態
-- 同じ入力列に対する再現性
-- 出力振幅が3を超えないこと
-- 状態フレームのCRC不一致検出
-- tick遅延とジッタ
-- パラメータ切り替え時の挙動
+- Encoding and decoding of symbols and weights
+- Quantization thresholds and phase boundaries (at boundaries, toward increasing phase number)
+- Output disabling on parameter CRC mismatch
+- State after reset
+- Reproducibility for the same input sequence
+- Output amplitude not exceeding 3
+- State frame CRC mismatch detection
+- Tick delay and jitter
+- Behavior at parameter switching
 
-設備へ組み込む場合は、閉ループ安定性、外乱応答、センサー異常、
-アクチュエータ飽和、電源断からの復帰を別途検証しなければならない。
+When incorporating into equipment, closed-loop stability, disturbance
+response, sensor abnormality, actuator saturation, and recovery from power
+loss must be verified separately.
 
-## 15 安全と異常時動作
+## 15 Safety and abnormal-operation behavior
 
-状態と出力の振幅上限は、構造的な安全要素である。ただし、誤った位相の
-出力まで防ぐものではないため、設備側の安全機構を省略してはならない。
+The amplitude limits of state and output are structural safety elements. They
+do not prevent output of a wrong phase, however, so equipment-side safety
+mechanisms must not be omitted.
 
-- パラメータ検証に失敗した場合、出力を有効化しない
-- 無効な入力チャンネルは、振幅0または重み振幅0で切断できる
-- ウォッチドッグ異常時は、設備側で定義した安全状態へ遷移する
-- 蓄積器のラップアラウンドを起こさない
-- パラメータ切り替え失敗時の挙動を明示する
+- When parameter verification fails, do not enable output
+- Invalid input channels can be disconnected by amplitude 0 or weight amplitude 0
+- On watchdog abnormality, transition to the safe state defined on the equipment side
+- Do not cause accumulator wraparound
+- State the behavior when parameter switching fails
 
-安全状態の具体的内容は、対象設備ごとに定義しなければならない。
+The specific content of the safe state must be defined for each target
+equipment.
 
-## 16 チップ実装要件
+## 16 Chip implementation requirements
 
-チップ実装は、次を満たさなければならない。
+Chip implementations must satisfy the following.
 
-- 位相回転を4ビット加算で処理できること
-- I/Q変換を付録Aの表と等価に処理すること
-- 状態更新を整数演算で正確に行うこと
-- 現在状態と1tick前状態を分離して保持すること
-- パラメータCRC検証後にだけ出力を有効化すること
-- tickごとの処理時間を固定化できること
+- Phase rotation can be processed by 4-bit addition
+- I/Q conversion is processed equivalently to the table in Appendix A
+- State update is performed exactly in integer arithmetic
+- Current state and previous-tick state are held separately
+- Output is enabled only after parameter CRC verification
+- Processing time per tick can be fixed
 
-推論に浮動小数点演算、指数関数、割り算、汎用掛け算器を必要としない
-構成を推奨する。振幅0の接続・要素はクロックゲーティング相当で停止
-できる構成が望ましい。試験モードとして、状態の読み出し、初期状態の
-書き込み、単一tick実行を実装すべきである。電源電圧、消費電力、動作
-温度、パッケージ、EMC、信頼性は製品仕様で明示しなければならない。
-本仕様は消費電力の数値を主張しない。
+A configuration that does not require floating-point arithmetic, exponential
+functions, division, or general multipliers for inference is recommended. A
+configuration in which amplitude-0 connections and elements can stop in a
+clock-gating-equivalent manner is desirable. As a test mode, state readout,
+initial-state writing, and single-tick execution should be implemented.
+Supply voltage, power consumption, operating temperature, package, EMC, and
+reliability must be stated in the product specification. This specification
+does not claim power consumption figures.
 
-## 17 版管理と互換性
+## 17 Version management and compatibility
 
-仕様版、パラメータ形式バージョン、通信フレームバージョンは、それぞれ
-独立に管理する。互換性のない形式変更では、対応する形式バージョンを
-増やさなければならない。読み込み側は、対応していない形式バージョンを
-拒否しなければならない。予約項目へ新しい意味を与える場合は、旧実装が
-誤動作しないことを確認しなければならない。
+Specification version, parameter format version, and communication frame
+version are each managed independently. For incompatible format changes, the
+corresponding format version must be increased. Readers must reject
+unsupported format versions. When giving new meaning to reserved items, it
+must be confirmed that old implementations do not malfunction.
 
-## 付録A I/Q表
+## Appendix A I/Q table
 
-単位ベクトルは、大きさ256で表す。
+Unit vectors are represented with magnitude 256.
 
-| 位相 | I | Q | 位相 | I | Q |
+| Phase | I | Q | Phase | I | Q |
 |---:|---:|---:|---:|---:|---:|
 | 0 | 256 | 0 | 8 | -256 | 0 |
 | 1 | 237 | 98 | 9 | -237 | -98 |
@@ -570,53 +616,57 @@ tickごとの期待出力32チャンネル、tickごとの状態コード列と�
 | 6 | -181 | 181 | 14 | 181 | -181 |
 | 7 | -237 | 98 | 15 | 237 | -98 |
 
-回転後のI/Qは64通り（振幅4×位相16）の表引きで得られる。
+Rotated I/Q is obtained by a 64-entry table lookup (amplitude 4 x phase 16).
 
-## 付録B 符号化例
+## Appendix B Encoding examples
 
-| 対象 | 値 | 符号 |
+| Target | Value | Code |
 |---|---|---:|
-| シンボル | 位相5、振幅2 | 22 |
-| シンボル | 位相15、振幅3 | 63 |
-| 重み | 遅延1、振幅5、位相9 | 217 |
-| 重み | 遅延0、振幅1、位相0 | 16 |
-| 切断 | 重み振幅0 | 0を推奨 |
+| Symbol | Phase 5, amplitude 2 | 22 |
+| Symbol | Phase 15, amplitude 3 | 63 |
+| Weight | Delay 1, amplitude 5, phase 9 | 217 |
+| Weight | Delay 0, amplitude 1, phase 0 | 16 |
+| Disconnection | Weight amplitude 0 | 0 recommended |
 
-シンボル符号22は二進数で010110、重み符号217は二進数で11011001である。
+Symbol code 22 is 010110 in binary, and weight code 217 is 11011001 in
+binary.
 
-## 付録C 参照実装との対応
+## Appendix C Correspondence with the reference implementation
 
-| ファイル | 対応内容 |
+| File | Corresponding content |
 |---|---|
-| model.py | 状態更新、量子化、パラメータ形式、通信フレーム、活動量計数 |
-| quantize.py | 連続複素数モデルからオーダーパラメータへの変換 |
-| make_example_params.py | 例示パラメータとテストベクター生成 |
-| demo.py | 32tickの動作確認 |
-| evaluate.py | 合成物理系ベンチマーク、活動量、並列更新の代理測定 |
-| train.py | 同梱例パラメータの外部パラメータ決定（量子化前提訓練） |
-| test_model.py | 適合性に関する基本試験 |
-| params/example.dcp | バイナリパラメータ例 |
-| params/example.json | JSONパラメータ例 |
-| test_vectors.json | テストベクター例 |
-| metrics.json | 実測値、活動量、訓練履歴 |
+| model.py | State update, quantization, parameter format, communication frame, activity counting |
+| quantize.py | Conversion from continuous complex models to order parameters |
+| make_example_params.py | Example parameter and test vector generation |
+| demo.py | 32-tick operation check |
+| evaluate.py | Synthetic physical-system benchmark, activity, proxy measurement of parallel update |
+| train.py | External parameter determination of bundled example parameters (quantization-aware training) |
+| test_model.py | Basic tests concerning conformance |
+| params/example.dcp | Binary parameter example |
+| params/example.json | JSON parameter example |
+| test_vectors.json | Test vector example |
+| metrics.json | Measured values, activity, training history |
 
-参照実装と本仕様に差異がある場合は、版を明示したうえで、どちらを正と
-するかを改訂履歴に記録しなければならない。
+When there is a discrepancy between the reference implementation and this
+specification, the version must be stated and which is authoritative must be
+recorded in the revision history.
 
-## 付録D 整合時の決定
+## Appendix D Decisions at alignment
 
-本仕様は、最初の規格（DCP-SPEC-0.1）と整合試作を1つにそろえたもので、
-定義は本書の1つだけである。
+This specification aligns the first standard (DCP-SPEC-0.1) and the aligned
+prototype into one, and there is only one definition, in this document.
 
-- 蓄積算術は最初の規格を採る。寄与は
-  `unit_vector[rotated_phase] * symbol_amplitude * weight_amplitude`、
-  量子化しきい値は `(128, 384, 640) << gain_shift` である。
-  分数重みによる別スケーリングは採らない。
-- 量子化器は整数判定（大きさ二乗比較＋内積）で実装し、位相境界では
-  位相番号が増える方向へ丸める。atan2・平方根による定義とは境界の
-  扱いを本書で一意化する。
-- 差分フレームと複数tick推論はVersion 1／基本規格の対象外とし、
-  任意拡張として分ける。
-- 入出力マップ重みの遅延ビットはVersion 1では0とし、参照実装は
-  違反を拒否する。
-- 活動量は電力の代理指標として定義し、ジュール実測とは区別する。
+- Accumulation arithmetic adopts the first standard. Contributions are
+  `unit_vector[rotated_phase] * symbol_amplitude * weight_amplitude`, and
+  quantization thresholds are `(128, 384, 640) << gain_shift`. Alternative
+  scaling by fractional weights is not adopted.
+- The quantizer is implemented by integer determination (squared-magnitude
+  comparison + dot products), rounding toward increasing phase number at
+  phase boundaries. Boundary handling versus atan2/square-root definitions is
+  made unique by this document.
+- Differential frames and multi-tick inference are out of scope for Version
+  1 / the base standard and are separated as optional extensions.
+- The delay bit of input/output map weights is 0 in Version 1, and the
+  reference implementation rejects violations.
+- Activity is defined as a power proxy indicator and distinguished from joule
+  measurement.
