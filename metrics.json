@@ -2,7 +2,7 @@
   "spec": "DCP-SPEC-0.1",
   "status": "prototype",
   "benchmark": {
-    "systems": "five synthetic systems (damped oscillator, Duffing, Van der Pol, Lorenz-63 xy, pendulum)",
+    "systems": "five synthetic systems (pendulum, damped oscillator, projectile with drag, orbit, Lorenz-63)",
     "window": 16,
     "train_seed": 42,
     "test_seed": 999,
@@ -12,41 +12,31 @@
   },
   "persistence_rmse": 0.015344612300395966,
   "integer_rmse": {
-    "ticks1": 0.11412465999102962,
-    "ticks2": 0.114735,
-    "ticks4": 0.114494,
-    "ticks8": 0.11456283350792304
+    "ticks1": 0.114007,
+    "ticks2": 0.114605,
+    "ticks4": 0.114386,
+    "ticks8": 0.114451
   },
   "activity_per_tick": {
-    "effective_connections": 265.2144049520546,
-    "active_elements": 36.95178731282552,
-    "mean_amplitude_level": 0.1915560230023443,
-    "changed_elements": 8.749022489213674,
-    "zero_amplitude_fraction": 0.8556570808092753,
-    "diff_frame_bytes_mean": 29.498044978427348,
-    "table_lookups_per_tick": 265.2144049520546,
-    "integer_adds_per_tick_approx": 786.4288099041092
-  },
-  "activity_per_tick_ticks8": {
-    "effective_connections": 282.2476495753574,
-    "active_elements": 37.40371709489553,
-    "mean_amplitude_level": 0.1927166642610636,
-    "changed_elements": 4.626505803253691,
-    "zero_amplitude_fraction": 0.8538917300980643,
-    "diff_frame_bytes_mean": 21.253011606507382,
-    "table_lookups_per_tick": 282.2476495753574,
-    "integer_adds_per_tick_approx": 820.4952991507148
+    "effective_connections": 262.794,
+    "active_elements": 36.554,
+    "mean_amplitude_level": 0.188,
+    "changed_elements": 8.671,
+    "zero_amplitude_fraction": 0.857,
+    "diff_frame_bytes_mean": 29.341,
+    "table_lookups_per_tick": 262.794,
+    "integer_adds_per_tick_approx": 781.589
   },
   "nominal_connections_per_tick": 8192,
   "communication_bytes": {
     "full_state_payload": 192,
     "full_state_frame": 205,
     "phase_only": 128,
-    "diff_frame_mean_optional_extension": 29.498044978427348
+    "diff_frame_mean_optional_extension": 29.341
   },
   "latency_proxy": {
-    "sequential_python_ms_per_tick": 1.4002909760019975,
-    "vectorized_batched_ms_per_cell_tick": 0.28672437978514154,
+    "sequential_python_ms_per_tick": 1.072,
+    "vectorized_batched_ms_per_cell_tick": 0.2996,
     "note": "implementation-dependent proxy; not chip or GPU latency; joules not measured"
   },
   "boundedness": {

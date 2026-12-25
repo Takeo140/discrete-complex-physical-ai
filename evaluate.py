@@ -143,8 +143,8 @@ def evaluate(params, ext, X, Y, ticks_per_input=1, batch=512, activity=False):
                 phase = np.where((code & 0x3) == 0, 0, ((code >> 2) + (weight & 0xF)) & 0xF)
                 out_codes.append((phase << 2 | (code & 0x3)).astype(np.uint8))
         out = np.stack(out_codes, axis=1)
-        dec = np.concatenate([SYMBOL_I[out & 0x3, out >> 2] / 256.0,
-                              SYMBOL_Q[out & 0x3, out >> 2] / 256.0], axis=1)
+        dec = np.concatenate([SYMBOL_I[out & 0x3, out >> 2] / 1024.0,
+                              SYMBOL_Q[out & 0x3, out >> 2] / 1024.0], axis=1)
         preds.append(dec @ ext["decoder_weight"].T + ext["decoder_bias"])
     pred = np.concatenate(preds)
     rmse = float(np.sqrt(np.mean((pred - Y) ** 2)))
@@ -185,7 +185,7 @@ def latency_benchmark(params, ext, X):
 
 
 def main():
-    params = Parameters.load(HERE / "params" / "example.dcp")
+    params = Parameters.load(HERE / "params" / "benchmark.dcp")
     ext = np.load(HERE / "external_encoder_decoder.npz")
     Xte, Yte = windows(999, 250)
     mu, sd = ext["mu"], ext["sd"]

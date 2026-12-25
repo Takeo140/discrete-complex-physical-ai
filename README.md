@@ -102,25 +102,25 @@ counted separately. See [metrics.json](metrics.json) for details.
 | Item | Value |
 |---|---:|
 | Persistence RMSE | 0.0153 |
-| Integer model RMSE (default 1 tick) | 0.1141 |
-| Multiple ticks 2 / 4 / 8 | 0.1147 / 0.1145 / 0.1146 (no improvement) |
-| Effective connections | 265 / tick (about 3.2% of the nominal 8,192) |
-| Active elements | 37.0 / 256 (amplitude 0 = 85.6%) |
-| Mean amplitude level | 0.192 |
+| Integer model RMSE (default 1 tick) | 0.1140 |
+| Multiple ticks 2 / 4 / 8 | 0.1146 / 0.1144 / 0.1145 (no improvement) |
+| Effective connections | 263 / tick (about 3.2% of the nominal 8,192) |
+| Active elements | 36.6 / 256 (amplitude 0 = 85.7%) |
+| Mean amplitude level | 0.188 |
 | State communication | Full state 192 bytes (205-byte frame); phase only 128 bytes |
-| Differential frame (optional extension) | Mean 29.5 bytes (8.7 changed elements/tick) |
-| Python latency | Sequential 1.40 ms/tick; vectorized bulk 0.287 ms/cell·tick (proxy measurement, not chip/GPU latency) |
+| Differential frame (optional extension) | Mean 29.3 bytes (8.7 changed elements/tick) |
+| Python latency | Sequential 1.07 ms/tick; vectorized bulk 0.300 ms/cell·tick (proxy measurement, not chip/GPU latency) |
 | Boundedness | 100,000 ticks of random input, maximum amplitude level 3, no breakdown |
 
 **Performance is at prototype stage and does not reach persistence.**
 The linear-extrapolation ceiling is RMSE about 0.0021, and a continuous
 surrogate reached about 0.0073, but 6-bit quantization and the narrow
-input/output are the bottleneck, leaving the integer model at 0.1141.
+input/output are the bottleneck, leaving the integer model at 0.1140.
 Multiple ticks did not improve it either. Closing the gap to practical
 performance is future work; the claim of this prototype lies in the form
 of the standard, the reference implementation, and the activity profile.
 
-In computation proxy terms, 265 effective connections/tick is about 3.2%
+In computation proxy terms, 263 effective connections/tick is about 3.2%
 of the nominal 8,192 connections. Even when compared with a Transformer
 (603,136 MACs/token) or the Energy AI DCE (67,072 MACs/token), this is a
 comparison of ops proxies, not a claim about power itself. Joules have

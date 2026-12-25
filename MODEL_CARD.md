@@ -30,11 +30,16 @@ Trained model, held-out coupled-wave test, pure-integer inference:
 exact symbol 42.0%, exact phase 69.9%, within one phase step 100.0%,
 angle error 6.77 degrees, amplitude MAE 0.410.
 
-Synthetic physical-system benchmark (five systems): integer model
-normalized RMSE 0.1141 vs persistence 0.0153 — prototype stage,
-does not reach persistence. Joules unmeasured; no real sensor,
-robot, FPGA, chip, or GPU validation. Boundedness is not a
-stability proof.
+Synthetic physical-system benchmark (five systems: pendulum,
+damped oscillator, projectile with drag, orbit, Lorenz-63):
+integer model normalized RMSE 0.1140 (1 tick; 2 / 4 / 8 ticks
+0.1146 / 0.1144 / 0.1145, no improvement) vs persistence 0.0153 —
+prototype stage, does not reach persistence. Effective
+connections 262.8/tick, active elements 36.6/256
+(amplitude 0 = 85.7%), mean amplitude level 0.188, differential
+frame (optional extension) mean 29.3 bytes. Joules unmeasured;
+no real sensor, robot, FPGA, chip, or GPU validation.
+Boundedness is not a stability proof.
 
 ## Intended use
 
