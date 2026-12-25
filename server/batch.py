@@ -66,6 +66,15 @@ def _build_contrib_table() -> np.ndarray:
 
 
 CONTRIB = _build_contrib_table()
+# Packed single-int form of CONTRIB for the numpy hot path:
+# (di + _PACK_BIAS) | ((dq + _PACK_BIAS) << 24), flattened by
+# weight * 64 + code.  |di|, |dq| <= 5376 and a target sums at most
+# 64 contributions, so each half stays below 2**24 (no cross-carry).
+_PACK_BIAS = 8192
+CONTRIB_PACKED = (
+    (CONTRIB[..., 0].astype(np.int64) + _PACK_BIAS)
+    | ((CONTRIB[..., 1].astype(np.int64) + _PACK_BIAS) << 24)
+).ravel()
 UNIT_ARRAY = np.array(UNIT_VECTORS, dtype=np.int64)  # [16, 2]
 
 
@@ -199,6 +208,46 @@ class UnitArray:
                 [[w for _, w in p.output_map] for p in self._params_list], dtype=np.int64
             )
 
+        # Precomputed hot-path indices and packed-accumulator bias.
+        if self.shared:
+            self._conn_index = self._conn_source + self._conn_delay.astype(np.int64) * STATE_SIZE
+            self._conn_weight_offset = self._conn_weight * 64
+            self._in_index = (
+                np.arange(self.num_units)[:, None] * STATE_SIZE + self._in_target[None, :]
+            ).ravel()
+            self._in_weight_offset = self._in_weight * 64
+            bias = np.zeros(STATE_SIZE, dtype=np.int64)
+            if self._conn_target.size:
+                bias += np.bincount(self._conn_target, minlength=STATE_SIZE)
+            # All 32 input entries are summed (amp-0 entries contribute
+            # exactly the packed bias), so count every input channel.
+            bias += np.bincount(self._in_target, minlength=STATE_SIZE)
+            self._acc_bias = bias * _PACK_BIAS
+        else:
+            self._conn_index = (
+                self._conn_unit * (2 * STATE_SIZE)
+                + self._conn_source
+                + self._conn_delay.astype(np.int64) * STATE_SIZE
+            )
+            self._conn_weight_offset = self._conn_weight * 64
+            self._in_index = (
+                np.arange(self.num_units)[:, None] * STATE_SIZE + self._in_target
+            ).ravel()
+            self._in_weight_offset = (self._in_weight * 64).ravel()
+            bias = np.zeros(self.num_units * STATE_SIZE, dtype=np.int64)
+            if self._conn_target.size:
+                bias += np.bincount(
+                    self._conn_unit * STATE_SIZE + self._conn_target,
+                    minlength=self.num_units * STATE_SIZE,
+                )
+            bias += np.bincount(
+                self._in_index, minlength=self.num_units * STATE_SIZE
+            )
+            self._acc_bias = (bias * _PACK_BIAS).reshape(self.num_units, STATE_SIZE)
+        self._in_amp_nonzero = ((self._in_weight >> 4) & 0x07) != 0
+        self._out_weight_amp = (self._out_weight >> 4) & 0x07
+        self._out_weight_phase = self._out_weight & 0x0F
+
         # Backend selection.
         if backend not in ("auto", "numpy", "torch"):
             raise ValueError("backend must be 'auto', 'numpy', or 'torch'")
@@ -319,95 +368,76 @@ class UnitArray:
         return arr
 
     # -- numpy path ----------------------------------------------------
-    def _quantize_numpy(self, acc: np.ndarray) -> np.ndarray:
-        acc = np.clip(acc.astype(np.int64), -ACC_LIMIT - 1, ACC_LIMIT)
-        mag_sq = acc[..., 0] ** 2 + acc[..., 1] ** 2
-        # Reachable accumulators are far below 4e6 (at most 64
-        # contributions of magnitude <= 5376), so int32 dots cannot
-        # overflow there; fall back to int64 for unreachable inputs.
-        if np.abs(acc).max(initial=0) <= 4_000_000:
-            acc = acc.astype(np.int32)
+    def _quantize_iq(self, i_val: np.ndarray, q_val: np.ndarray) -> np.ndarray:
+        """Pure-integer tangent-sector quantization (SPEC 5.2)."""
         thresholds = (
             np.array(AMP_THRESHOLDS, dtype=np.int64)[None, :]
             << self.gain_shift[:, None]
-        )  # [U, 3]
+        )
+        thresholds_sq = thresholds * thresholds
+        mag_sq = i_val * i_val + q_val * q_val
         amplitude = (
-            (mag_sq >= thresholds[:, 0:1] ** 2).astype(np.int64)
-            + (mag_sq >= thresholds[:, 1:2] ** 2)
-            + (mag_sq >= thresholds[:, 2:3] ** 2)
+            (mag_sq >= thresholds_sq[:, 0:1]).astype(np.int64)
+            + (mag_sq >= thresholds_sq[:, 1:2])
+            + (mag_sq >= thresholds_sq[:, 2:3])
         )
-        # Pure-integer tangent-sector phase, matching quantize_vector_int.
-        i_val, q_val = acc[..., 0].astype(np.int64), acc[..., 1].astype(np.int64)
-        abs_i, abs_q = np.abs(i_val), np.abs(q_val)
-        scaled_q = abs_q << 20
-        sector = np.zeros(i_val.shape, dtype=np.int64)
-        for boundary in (208575, 700636, 1569305, 5271548):
-            sector += (scaled_q >= abs_i * boundary)
-        phase = np.where(
-            i_val >= 0,
-            np.where(q_val >= 0, sector, (16 - sector) & 0x0F),
-            np.where(q_val >= 0, (8 - sector) & 0x0F, (8 + sector) & 0x0F),
+        abs_i = np.abs(i_val)
+        scaled_q = np.abs(q_val) << 20
+        sector = (
+            (scaled_q >= abs_i * 208575).astype(np.int64)
+            + (scaled_q >= abs_i * 700636)
+            + (scaled_q >= abs_i * 1569305)
+            + (scaled_q >= abs_i * 5271548)
         )
-        codes = np.where(amplitude == 0, 0, (phase << 2) | amplitude)
-        return codes.astype(np.uint8)
+        # phase = (base + sign * sector) & 15, where base is 0 or 8 and
+        # sign is +1 when i/q share a sign category, else -1.
+        base = np.where(i_val >= 0, 0, 8)
+        sign = np.where((i_val < 0) ^ (q_val < 0), -1, 1)
+        phase = (base + sign * sector) & 0x0F
+        return np.where(amplitude == 0, 0, (phase << 2) | amplitude).astype(np.uint8)
+
+    def _quantize_numpy(self, acc: np.ndarray) -> np.ndarray:
+        acc = np.clip(acc.astype(np.int64), -ACC_LIMIT - 1, ACC_LIMIT)
+        return self._quantize_iq(acc[..., 0], acc[..., 1])
 
     def _step_numpy(self, inputs: np.ndarray, return_outputs: bool):
         units = self.num_units
-        acc = np.zeros((units, STATE_SIZE, 2), dtype=np.int32)
+        acc = np.zeros((units, STATE_SIZE), dtype=np.int64)
         effective = 0
+        both = np.concatenate([self._state, self._previous], axis=1)
         if self.shared:
             if self._conn_source.size:
-                if not self._has_delay:
-                    codes = self._state[:, self._conn_source]
-                elif self._all_delay:
-                    codes = self._previous[:, self._conn_source]
-                else:
-                    codes = np.where(
-                        self._conn_delay,
-                        self._previous[:, self._conn_source],
-                        self._state[:, self._conn_source],
-                    )
+                codes = both[:, self._conn_index]
                 effective += int(np.count_nonzero(codes & 0b11))
-                contrib = CONTRIB[self._conn_weight, codes]
-                reduced = np.add.reduceat(contrib, self._seg_starts, axis=1)
-                acc[:, self._seg_present] = reduced
-            in_contrib = CONTRIB[self._in_weight, inputs]
-            in_index = (
-                np.arange(units)[:, None] * STATE_SIZE + self._in_target[None, :]
-            ).ravel()
+                contrib = CONTRIB_PACKED[self._conn_weight_offset + codes]
+                acc[:, self._seg_present] = np.add.reduceat(
+                    contrib, self._seg_starts, axis=1
+                )
+            in_contrib = CONTRIB_PACKED[self._in_weight_offset + inputs]
         else:
             if self._conn_source.size:
-                flat_index = self._conn_unit * STATE_SIZE + self._conn_source
-                if not self._has_delay:
-                    codes = self._state.ravel()[flat_index]
-                elif self._all_delay:
-                    codes = self._previous.ravel()[flat_index]
-                else:
-                    codes = np.where(
-                        self._conn_delay,
-                        self._previous.ravel()[flat_index],
-                        self._state.ravel()[flat_index],
-                    )
+                codes = both.ravel()[self._conn_index]
                 effective += int(np.count_nonzero(codes & 0b11))
-                contrib = CONTRIB[self._conn_weight, codes]
-                reduced = np.add.reduceat(contrib, self._seg_starts, axis=0)
-                acc.reshape(-1, 2)[self._seg_present] = reduced
-            in_contrib = CONTRIB[self._in_weight, inputs]
-            in_index = (
-                np.arange(units)[:, None] * STATE_SIZE + self._in_target
-            ).ravel()
+                contrib = CONTRIB_PACKED[self._conn_weight_offset + codes]
+                acc.reshape(-1)[self._seg_present] = np.add.reduceat(
+                    contrib, self._seg_starts, axis=0
+                )
+            in_contrib = CONTRIB_PACKED[
+                self._in_weight_offset + inputs.ravel()
+            ].reshape(units, INPUT_CHANNELS)
         effective += int(
-            np.count_nonzero((inputs & 0b11) & (((self._in_weight >> 4) & 0x07) != 0))
+            np.count_nonzero((inputs & 0b11) & self._in_amp_nonzero)
         )
-        flat = acc.reshape(-1, 2)
-        for dim in range(2):
-            flat[:, dim] += np.bincount(
-                in_index,
-                weights=in_contrib[..., dim].ravel().astype(np.float64),
-                minlength=units * STATE_SIZE,
-            ).astype(np.int32)
-
-        new_state = self._quantize_numpy(acc)
+        # Packed sums are integers below 2**53, so float64 bincount
+        # weights represent them exactly.
+        acc += np.bincount(
+            self._in_index,
+            weights=in_contrib.ravel().astype(np.float64),
+            minlength=units * STATE_SIZE,
+        ).astype(np.int64).reshape(units, STATE_SIZE)
+        acc_i = (acc & 0xFFFFFF) - self._acc_bias
+        acc_q = (acc >> 24) - self._acc_bias
+        new_state = self._quantize_iq(acc_i, acc_q)
         self._previous = self._state
         self._state = new_state
         self._record_activity(effective, new_state)
@@ -418,15 +448,14 @@ class UnitArray:
     def _outputs_numpy(self, state: np.ndarray) -> np.ndarray:
         if self.shared:
             codes = state[:, self._out_source]
-            weight = self._out_weight
         else:
             codes = np.take_along_axis(state, self._out_source, axis=1)
-            weight = self._out_weight
         amplitude = codes & 0b11
-        weight_amp = (weight >> 4) & 0x07
-        phase = ((codes >> 2) + (weight & 0x0F)) & 0x0F
+        phase = ((codes >> 2) + self._out_weight_phase) & 0x0F
         return np.where(
-            (amplitude == 0) | (weight_amp == 0), 0, (phase << 2) | amplitude
+            (amplitude == 0) | (self._out_weight_amp == 0),
+            0,
+            (phase << 2) | amplitude,
         ).astype(np.uint8)
 
     # -- torch path ----------------------------------------------------
