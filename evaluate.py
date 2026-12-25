@@ -15,11 +15,11 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from model import (AMP_THRESHOLDS, DiscreteComplexPhysicalAI, Parameters,
-                   SYMBOL_IQ, Symbol, UNIT_VECTORS)
+from model import (AMP_THRESHOLDS, DiscreteComplexPhysicalAI, IQ_LUT,
+                   Parameters, Symbol, UNIT_VECTORS)
 
-SYMBOL_I = np.array([[SYMBOL_IQ[a][p][0] for p in range(16)] for a in range(4)], dtype=np.int32)
-SYMBOL_Q = np.array([[SYMBOL_IQ[a][p][1] for p in range(16)] for a in range(4)], dtype=np.int32)
+SYMBOL_I = np.array([[IQ_LUT[(p << 2) | a][0] for p in range(16)] for a in range(4)], dtype=np.int32)
+SYMBOL_Q = np.array([[IQ_LUT[(p << 2) | a][1] for p in range(16)] for a in range(4)], dtype=np.int32)
 UNIT_I = np.array([u[0] for u in UNIT_VECTORS], dtype=np.int64)
 UNIT_Q = np.array([u[1] for u in UNIT_VECTORS], dtype=np.int64)
 
