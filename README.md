@@ -157,9 +157,12 @@ not been measured.
 - `demo.py`: example model, trained model, and two-unit cluster demo
 - `evaluate.py`: synthetic physical-system benchmark, activity, and
   parallel-update proxy measurement (numpy)
-- `train.py`: external training pipeline (complex ridge regression,
-  quantization, output alignment, discrete local search; numpy)
+- `train.py`: external training pipeline (discrete coordinate ascent against the
+  exact integer quantizer, output alignment; numpy)
 - `test_model.py`: unit tests (12 tests)
+- `dcp_inference.h` / `bench_c99.c`: single-header pure-C99 inference
+  engine and benchmark (trained model about 1.0 us/tick measured in
+  the reference environment)
 - `SPEC.md`: specification v1.0 (Normative)
 - `params/example.dcp` / `example.json`: bundled example parameters
 - `params/trained.dcp` / `trained.json`: externally trained parameters

@@ -27,8 +27,10 @@ No floating point, atan2, or division at inference time.
 ## Measured performance
 
 Trained model, held-out coupled-wave test, pure-integer inference:
-exact symbol 42.0%, exact phase 69.9%, within one phase step 100.0%,
-angle error 6.77 degrees, amplitude MAE 0.410.
+exact symbol 60.8%, exact phase 69.5%, within one phase step 99.9%,
+angle error 6.87 degrees, amplitude MAE 0.126. Active connections 41,
+CRC32 0x31a99715. C99 inference (dcp_inference.h) measured about
+1.0 us/tick for the trained model in the reference environment.
 
 Synthetic physical-system benchmark (five systems: pendulum,
 damped oscillator, projectile with drag, orbit, Lorenz-63):
